@@ -5,7 +5,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
 ## IN PROGRESS
 ### Added
-- Display links to articles delivered in the available requests tab (DACCESS-30)
+- Display links to articles delivered in the available requests tab. (DACCESS-30)
+
+### Changed
+- When an item is renewed, uncheck the item checkbox in the list; also, show the failed/succeeded message
+in color to distinguish it from the other text.
 
 ## [2.6.4] - 2026-10-20
 ### Fixed
