@@ -1,6 +1,6 @@
 -if @available_requests.length == 0
   %p.no-results
-    You have no requests ready for pickup.
+    You have no requests ready for pickup or articles delivered online.
 -else
   = form_tag({controller: :account, action: :index}, :id => 'available-requests-form') do
     %div.table-responsive
@@ -9,7 +9,7 @@
           %tr
             %th{:scope => 'col', :class => 'myacct-col-50 sortable', 'aria-sort' => 'none', :tabindex => '0'} Title
             %th{:scope => 'col', :class => 'myacct-col-20 sortable', 'aria-sort' => 'none', :tabindex => '0'} Author
-            %th{:scope => 'col', :class => 'myacct-col-20 sortable', 'aria-sort' => 'none', :tabindex => '0'} Pick up at
+            %th{:scope => 'col', :class => 'myacct-col-20 sortable', 'aria-sort' => 'none', :tabindex => '0'} Pickup / delivery
         %tbody
           - @available_requests.each do |c|
             %tr.item{:id => "#{c['iid']}"} 
@@ -17,7 +17,10 @@
                 data: (Rails.env.development? ? { blur_target: true } : {}),
                 class: (Rails.env.development? && ENV['DEBUG_PRIVACY'] == 'true' ? 'blurred' : nil)
               }
-                = c['ou_title'] || c['tl']
+                - if c['requestType'] == 'Article'
+                  = link_to(c['ou_title'] || c['tl'], c['url'], target: '_blank', rel: 'noopener noreferrer')
+                - else
+                  = c['ou_title'] || c['tl']
               %td{
                 data: (Rails.env.development? ? { blur_target: true } : {}),
                 class: (Rails.env.development? && ENV['DEBUG_PRIVACY'] == 'true' ? 'blurred' : nil)
@@ -26,4 +29,4 @@
               -# NOTE: The location cell will be populated by an AJAX call to get the service point name.
               -# See app/assets/javascripts/my_account/account.js.coffee
               %td.location
-                = c['lo']
+                = c['requestType'] == 'Article' ? 'Delivered online' : c['lo']

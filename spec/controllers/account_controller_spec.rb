@@ -178,10 +178,14 @@ RSpec.describe MyAccount::AccountController, type: :controller do
         'it' => 'Article',
         'TransactionDate' => '2026-09-01T11:15:25.57',
         'TransactionNumber' => 1721536,
-        'TransactionStatus' => 'Request Sent',
-        'LoanType' => loan_type
+        'TransactionStatus' => transaction_status,
+        'requestType' => loan_type,
+        'url' => article_url
       }
     end
+
+    let(:transaction_status) { 'Request Sent' }
+    let(:article_url) { nil }
 
     before do
       allow(controller).to receive(:ill_transactions)
@@ -189,7 +193,7 @@ RSpec.describe MyAccount::AccountController, type: :controller do
         .and_return({ 'items' => [illiad_item] }.to_json)
     end
 
-    context 'when LoanType is Article' do
+    context 'when requestType is Article' do
       let(:loan_type) { 'Article' }
 
       it 'skips the item' do
@@ -199,7 +203,7 @@ RSpec.describe MyAccount::AccountController, type: :controller do
       end
     end
 
-    context 'when LoanType is Loan' do
+    context 'when requestType is Loan' do
       let(:loan_type) { 'Loan' }
 
       it 'includes the item in pending requests' do
@@ -212,6 +216,24 @@ RSpec.describe MyAccount::AccountController, type: :controller do
           'iid' => 'illiad-1721536'
         )
         expect(JSON.parse(response.body)['available']).to be_empty
+      end
+    end
+
+    context 'when an article has been delivered online' do
+      let(:loan_type) { 'Article' }
+      let(:transaction_status) { 'Delivered to Web' }
+      let(:article_url) { 'https://illiad.example.edu/delivery/123' }
+
+      it 'includes it with available requests' do
+        post :get_illiad_data, params: { netid: 'testuser' }
+
+        result = JSON.parse(response.body)
+        expect(result['available']).to contain_exactly(include(
+          'TransactionNumber' => 1721536,
+          'url' => 'https://illiad.example.edu/delivery/123',
+          'iid' => 'illiad-1721536'
+        ))
+        expect(result['pending']).to be_empty
       end
     end
   end
