@@ -18,7 +18,7 @@
                 class: (Rails.env.development? && ENV['DEBUG_PRIVACY'] == 'true' ? 'blurred' : nil)
               }
                 - if c['requestType'] == 'Article'
-                  = link_to(truncate(c['ou_title'] || c['tl'], length: 100), c['url'], target: '_blank', rel: 'noopener noreferrer')
+                  = link_to(truncate(c['ou_title'] || c['tl'], length: 100), c['url'])
                 - else
                   = c['ou_title'] || c['tl']
               %td{
