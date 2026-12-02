@@ -216,7 +216,7 @@ RSpec.describe MyAccount::AccountController, type: :controller do
         'TransactionDate' => '2026-09-01T11:15:25.57',
         'TransactionNumber' => 1721536,
         'TransactionStatus' => 'Request Sent',
-        'LoanType' => loan_type
+        'requestType' => loan_type
       }
     end
 
@@ -227,7 +227,7 @@ RSpec.describe MyAccount::AccountController, type: :controller do
         .and_return({ 'items' => [illiad_item] }.to_json)
     end
 
-    context 'when LoanType is Article' do
+    context 'when requestType is Article' do
       let(:loan_type) { 'Article' }
 
       it 'skips the item' do
@@ -237,7 +237,7 @@ RSpec.describe MyAccount::AccountController, type: :controller do
       end
     end
 
-    context 'when LoanType is Loan' do
+    context 'when requestType is Loan' do
       let(:loan_type) { 'Loan' }
 
       it 'includes the item in pending requests' do
