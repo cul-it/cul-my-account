@@ -467,10 +467,14 @@ account =
   updateItemStatus: (id, result) ->
     if result.code < 300
       message = 'Renewed'
+      messageClass = 'text-success'
     else
       message = 'Renewal failed'
-    $("##{id} td.status").html(message)
+      messageClass = 'text-danger'
+    $("##{id} td.status").html("<span class='#{messageClass}'>#{message}</span>")
     if result.code < 300
+      # Uncheck the checkbox for this item
+      $("tr.item[id='#{id}'] input:checkbox").prop('checked', false)
       # Move the item down in the table to keep it sorted by due date
       account.moveItemByDate(id, result.due_date)
 
