@@ -217,7 +217,8 @@ RSpec.describe MyAccount::AccountController, type: :controller do
         'it' => 'Article',
         'TransactionDate' => '2026-09-01T11:15:25.57',
         'TransactionNumber' => 1721536,
-        'TransactionStatus' => 'Request Sent',
+        'TransactionStatus' => transaction_status,
+        'url' => article_url,
         'requestType' => loan_type
       }
     end
