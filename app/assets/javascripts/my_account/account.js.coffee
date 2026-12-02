@@ -22,15 +22,12 @@ account =
       account.ajaxComplete(event, request)
 
     # Main data loading section
-    netid = $('#accountData').data('netid')
-
     # Query the FOLIO edge-patron API to retrieve user's checkouts and fines/fees.
     # The account object is passed along to separate handlers to process each
     # type of data individually.
     folioAccountLookup = $.ajax({
       url: "/myaccount/get_folio_data"
       type: "POST"
-      data: { netid }
       success: (data) ->
         if data.code < 300
           account.requests.folio = data.account.holds
@@ -42,7 +39,6 @@ account =
     illiadAccountLookup = $.ajax({
       url: "/myaccount/get_illiad_data"
       type: "POST"
-      data: { netid }
       success: (data) ->
         account.requests.illiad = data
     })
@@ -50,7 +46,6 @@ account =
     bdAccountLookup =$.ajax({
       url: "/myaccount/get_bd_requests"
       type: "POST"
-      data: { netid }
       success: (data) ->
         newData = []
         for index, value of data
@@ -94,9 +89,8 @@ account =
     $.ajax({
       url: "/myaccount/get_user_record"
       type: "POST"
-      data: { netid: netid }
       error: (jqXHR, textStatus, error) -> 
-        account.logError("couldn't retrieve user record from FOLIO for #{netid} (#{error})")
+        account.logError("couldn't retrieve user record from FOLIO (#{error})")
       success: (data) ->
         account.userRecord = data.user
         nameSection = data.user.personal
@@ -355,7 +349,6 @@ account =
     })
 
   renewItems: () ->
-    netid = $('#accountData').data('netid')
     ids = []
     $('#checkouts input:checked').each () -> ids.push(this.id)
 
@@ -364,7 +357,7 @@ account =
 
     promises = []
     ids.forEach (id) ->
-      promises.push(account.renewItem(netid, id).catch (error) -> return error)
+      promises.push(account.renewItem(id).catch (error) -> return error)
 
     Promise.all(promises)
       .then (result) ->
@@ -388,12 +381,12 @@ account =
         $('#request-loading-spinner').addClass('d-none')
 
   # Return a promise that renews a single item
-  renewItem: (netid, id) ->
+  renewItem: (id) ->
     return new Promise (resolve, reject) =>
       $.ajax({
         url: "/myaccount/ajax_renew"
         type: "POST"
-        data: { netid: netid, itemId: id }
+        data: { itemId: id }
         error: (jqXHR, textStatus, error) ->
           account.logError("unable to renew item #{id} (#{error})")
           account.updateItemStatus(id, { code: 400 })
@@ -410,7 +403,6 @@ account =
       })
 
   cancelItems: () ->
-    netid = $('#accountData').data('netid')
     ids = []
     $('#pending-requests input:checked').each () -> ids.push(this.id)
 
@@ -419,7 +411,7 @@ account =
 
     promises = []
     ids.forEach (id) ->
-      promises.push(account.cancelRequest(netid, id).catch (error) -> return error)
+      promises.push(account.cancelRequest(id).catch (error) -> return error)
 
     Promise.all(promises)
       .then (result) ->
@@ -440,7 +432,7 @@ account =
         $('#request-loading-spinner').addClass('d-none')
 
   # Return a promise that cancels a single request
-  cancelRequest: (netid, id) ->
+  cancelRequest: (id) ->
     new Promise (resolve, reject) =>
       $.ajax({
         url: "/myaccount/ajax_cancel"
