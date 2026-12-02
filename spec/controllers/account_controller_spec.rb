@@ -57,6 +57,8 @@ RSpec.describe MyAccount::AccountController, type: :controller do
         get :index
         expect(response).to redirect_to('/catalog#index')
         expect(flash[:notice]).to include('My Account is currently unavailable')
+        expect(flash[:notice]).to include('<a href="https://library.cornell.edu">CUL home page</a>')
+        expect(flash[:notice]).to include('<a href="https://library.cornell.edu/get-help/ask">ask a librarian</a>')
       end
     end
 

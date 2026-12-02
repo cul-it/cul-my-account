@@ -94,7 +94,7 @@ account =
       success: (data) ->
         account.userRecord = data.user
         nameSection = data.user.personal
-        $('#userName').html("#{nameSection['firstName']} #{nameSection['lastName']}")
+        $('#userName').text("#{nameSection['firstName']} #{nameSection['lastName']}")
     })
 
   ######### END OF ONLOAD FUNCTION ###########
@@ -137,7 +137,7 @@ account =
         account.logError("couldn't render checkouts template (#{error})")
       success: (data) ->
         $("#checkouts").html(data.record)
-        $('#checkoutsTab').html('Checked out (' + data.locals.checkouts.length + ')')
+        $('#checkoutsTab').text('Checked out (' + data.locals.checkouts.length + ')')
         $('#renew').prop('disabled', true)
         # Enable/disable action buttons if any checkbox is selected
         $("input:checkbox").click ->
@@ -206,11 +206,24 @@ account =
         account.logError("couldn't add catalog link for #{entry.id} (#{error})")
       success: (data) ->
         account.addSourceBadge(entry.item.itemId, data.source)
-        if data.link != null
-          # Find the correct item title and add the link
-          title = $("##{entry.item.itemId} .title").html()
-          $("##{entry.item.itemId} .title").html("<a href='#{data.link}'>#{title}</>")
+        catalogUrl = account.safeCatalogUrl(data.link)
+        row = document.getElementById(entry.item.itemId)
+        if catalogUrl? and row?
+          title = $(row).find('.title')
+          link = $('<a>').attr('href', catalogUrl).text(title.text())
+          title.empty().append(link)
     })
+
+  safeCatalogUrl: (value) ->
+    try
+      url = new URL(value)
+      if url.origin == 'https://catalog.library.cornell.edu' and
+          url.username == '' and url.password == '' and
+          url.pathname.startsWith('/catalog/')
+        return url.href
+    catch error
+      return null
+    null
 
   # If the checkout originates from BorrowDirect or ILLiad, indicate that with a source "badge"
   # in the entry. (Tim Worrall designed these badges originally for the older My Account implementation.)
@@ -232,7 +245,7 @@ account =
       success: (data) ->
         fineTotal = '$' + accountData.account.totalCharges.amount
         $('#fines').html(data.record)
-        $('#finesTab').html('Fines and fees (' + fineTotal + ')')
+        $('#finesTab').text('Fines and fees (' + fineTotal + ')')
     })
 
   # Populate requests in the UI
@@ -310,7 +323,7 @@ account =
         account.logError("couldn't render available requests template (#{error})")
       success: (data) ->
         $('#available-requests').html(data.record)
-        $('#availableTab').html('Ready for pickup (' + data.locals.available_requests.length + ')')
+        $('#availableTab').text('Ready for pickup (' + data.locals.available_requests.length + ')')
         account.setActionButtonState()
         account.setEventHandlers()
     })
@@ -323,7 +336,7 @@ account =
         account.logError("couldn't render pending requests template (#{error})")
       success: (data) ->
         $("#pending-requests").html(data.record)
-        $('#pendingTab').html('Pending requests (' + data.locals.pending_requests.length + ')')
+        $('#pendingTab').text('Pending requests (' + data.locals.pending_requests.length + ')')
         account.setActionButtonState()
         account.setEventHandlers()
     })
@@ -344,7 +357,7 @@ account =
           displayName = data.service_point.name
           # Remove ' Service Point' from the end if present, leaving just "Olin", "Mann", etc.
           displayName = displayName.replace(/ Service Point$/, '')
-        $("##{requestId} td.location").html(displayName)
+        $("##{requestId} td.location").text(displayName)
         return data.service_point
     })
 
@@ -463,10 +476,13 @@ account =
     else
       message = 'Renewal failed'
       messageClass = 'text-danger'
-    $("##{id} td.status").html("<span class='#{messageClass}'>#{message}</span>")
+    row = document.getElementById(id)
+    if row?
+      status = $(row).find('td.status')
+      status.empty().append($('<span>').addClass(messageClass).text(message))
     if result.code < 300
       # Uncheck the checkbox for this item
-      $("tr.item[id='#{id}'] input:checkbox").prop('checked', false)
+      $(row).find('input:checkbox').prop('checked', false) if row?
       # Move the item down in the table to keep it sorted by due date
       account.moveItemByDate(id, result.due_date)
 
@@ -495,18 +511,28 @@ account =
       if msgType
         alert_type = 'alert-danger' unless msgType.indexOf("error") is -1
       unless msgType? and msgType.indexOf("keep") is 0
-        account.setFlash(alert_type, msg)
+        account.setFlash(alert_type, msg, true)
   
-  setFlash: (type, message) ->
-    # Add flash message if there is any text to display
-    $("#main-flashes").replaceWith("<div id='main-flashes'>
-      <div class='alert alert-dismissible " + type + "'>
-        <button type='button' class='btn-close' data-bs-dismiss='alert' aria-label='Close'></button>
-        #{message}
-      </div>
-    ") if message
-    #delete the flash message (if it was there before) when an ajax request returns no flash message
-    $("#main-flashes").replaceWith("<div id='main-flashes'></div>") unless message
+  setFlash: (type, message, allowLinks = false) ->
+    flashes = $('#main-flashes')
+    if message
+      allowedTypes = ['alert-success', 'alert-warning', 'alert-danger']
+      alertType = if allowedTypes.includes(type) then type else 'alert-danger'
+      alert = $('<div>').addClass("alert alert-dismissible #{alertType}")
+      closeButton = $('<button>')
+        .attr('type', 'button')
+        .addClass('btn-close')
+        .attr('data-bs-dismiss', 'alert')
+        .attr('aria-label', 'Close')
+      alert.append(closeButton)
+      if allowLinks
+        # X-Message is sanitized server-side to allow only safe links.
+        alert.append($('<div>').html(message).contents())
+      else
+        alert.append(document.createTextNode(String(message)))
+      flashes.empty().append(alert)
+    else
+      flashes.empty()
 
   logError: (message) ->
     console.log("MyAccount error: #{message}")

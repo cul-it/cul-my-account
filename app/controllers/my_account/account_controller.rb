@@ -25,8 +25,7 @@ module MyAccount
     def authenticate_user
       # Master disable -- this kicks the user out of My Account before anything gets going
       if ENV['DISABLE_MY_ACCOUNT']
-        msg = 'My Account is currently unavailable. We apologize for the inconvenience. For more information, check the <a href="https://library.cornell.edu">CUL home page</a> for updates or <a href="https://library.cornell.edu/get-help/ask">ask a librarian</a>.'
-        redirect_to '/catalog#index', notice: msg.html_safe
+        redirect_to '/catalog#index', notice: my_account_disabled_notice
         return
       end
 
@@ -60,12 +59,22 @@ module MyAccount
       end
       # Master disable -- this kicks the user out of My Account before anything gets going
       if ENV['DISABLE_MY_ACCOUNT']
-        msg = 'My Account is currently unavailable. We apologize for the inconvenience. For more information, check the <a href="https://library.cornell.edu">CUL home page</a> for updates or <a href="https://library.cornell.edu/get-help/ask">ask a librarian</a>.'
-        redirect_to '/catalog#index', notice: msg.html_safe
+        redirect_to '/catalog#index', notice: my_account_disabled_notice
       end
 
       @netid = user
     end
+
+    def my_account_disabled_notice
+      view_context.safe_join([
+        'My Account is currently unavailable. We apologize for the inconvenience. For more information, check the ',
+        view_context.link_to('CUL home page', 'https://library.cornell.edu'),
+        ' for updates or ',
+        view_context.link_to('ask a librarian', 'https://library.cornell.edu/get-help/ask'),
+        '.'
+      ])
+    end
+    private :my_account_disabled_notice
 
     # Return a FOLIO authentication token for API calls -- either from the session if a token
     # was previously created, or has expired, or directly from FOLIO otherwise.
