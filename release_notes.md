@@ -16,6 +16,14 @@ in color to distinguish it from the other text.
 - Protect against cross-site scripting vulnerabilities
 - Update preferred Ruby, Rails, and gem versions
 
+### Fixed
+- Precompile `my_account/account.js`, `tablesort.js`, `privacy.js`, and `application.css` by their output names
+so they're compiled under Sprockets 4 (previously listed as `.js.coffee` source files, which Sprockets 4 copies uncompiled). (DACCESS-1020)
+
+### Removed
+- Unused engine `app/assets/javascripts/application.js`, the invalid `/engines/my_account/...` asset path, and the
+`my_account/application.js` precompile entry, which didn't match any file. (DACCESS-1020)
+
 ## [2.6.4] - 2026-10-20
 ### Fixed
 - Really, truly, properly handle filtering out of articles from pending/available requests (DACCESS-1001)
