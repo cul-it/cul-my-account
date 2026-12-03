@@ -25,8 +25,7 @@ module MyAccount
     def authenticate_user
       # Master disable -- this kicks the user out of My Account before anything gets going
       if ENV['DISABLE_MY_ACCOUNT']
-        msg = 'My Account is currently unavailable. We apologize for the inconvenience. For more information, check the <a href="https://library.cornell.edu">CUL home page</a> for updates or <a href="https://library.cornell.edu/get-help/ask">ask a librarian</a>.'
-        redirect_to '/catalog#index', notice: msg.html_safe
+        redirect_to '/catalog#index', notice: my_account_disabled_notice
         return
       end
 
@@ -60,12 +59,22 @@ module MyAccount
       end
       # Master disable -- this kicks the user out of My Account before anything gets going
       if ENV['DISABLE_MY_ACCOUNT']
-        msg = 'My Account is currently unavailable. We apologize for the inconvenience. For more information, check the <a href="https://library.cornell.edu">CUL home page</a> for updates or <a href="https://library.cornell.edu/get-help/ask">ask a librarian</a>.'
-        redirect_to '/catalog#index', notice: msg.html_safe
+        redirect_to '/catalog#index', notice: my_account_disabled_notice
       end
 
       @netid = user
     end
+
+    def my_account_disabled_notice
+      view_context.safe_join([
+        'My Account is currently unavailable. We apologize for the inconvenience. For more information, check the ',
+        view_context.link_to('CUL home page', 'https://library.cornell.edu'),
+        ' for updates or ',
+        view_context.link_to('ask a librarian', 'https://library.cornell.edu/get-help/ask'),
+        '.'
+      ])
+    end
+    private :my_account_disabled_notice
 
     # Return a FOLIO authentication token for API calls -- either from the session if a token
     # was previously created, or has expired, or directly from FOLIO otherwise.
@@ -89,7 +98,7 @@ module MyAccount
 
     # Use the CUL::FOLIO::Edge gem to renew an item. Operation is triggered via AJAX.
     def ajax_renew
-      netid = params['netid']
+      netid = user
       url = ENV['OKAPI_URL']
       tenant = ENV['OKAPI_TENANT']
       result = CUL::FOLIO::Edge.renew_item(url, tenant, folio_token, netid, params['itemId'])
@@ -131,8 +140,26 @@ module MyAccount
 
     # Use the CUL::FOLIO::Edge gem to cancel a request. Operation is triggered via AJAX.
     def ajax_cancel
+      request_id = params['requestId']
+      unless request_id.is_a?(String) && request_id.present?
+        head :bad_request
+        return
+      end
+
       url = ENV['OKAPI_URL']
       tenant = ENV['OKAPI_TENANT']
+      account = CUL::FOLIO::Edge.patron_account(url, tenant, folio_token, { username: user })
+      unless account[:code].to_i.between?(200, 299) && account[:account].is_a?(Hash)
+        render json: { error: 'Unable to verify request ownership' }, status: :bad_gateway
+        return
+      end
+
+      holds = account.dig(:account, 'holds') || []
+      unless holds.any? { |hold| hold['requestId'] == request_id }
+        render json: { error: 'Request not found' }, status: :not_found
+        return
+      end
+
       # NOTE: The cancel_reason value set below is the UUID of the current 'Patron Cancelled'
       # request cancellation reason in FOLIO. Hard-coding it here is risky if that value ever changes,
       # but the alternative would be to do a secondary call to
@@ -140,7 +167,7 @@ module MyAccount
       # by text matching -- also a risky proposition.
       cancel_reason = 'ba60fd97-adcf-406e-97aa-6bf5e2a6243d'
 
-      result = CUL::FOLIO::Edge.cancel_request(url, tenant, folio_token, params['requestId'], cancel_reason)
+      result = CUL::FOLIO::Edge.cancel_request(url, tenant, folio_token, request_id, cancel_reason)
 
       render json: result
     end
@@ -155,7 +182,7 @@ module MyAccount
     # parsing below greatly. No need to try to figure out whether something is a charged item or a request
     def get_illiad_data
       record = nil
-      netid = params['netid']
+      netid = user
 
       begin
         # Now using the ILLiad API to retrieve ILL transactions
@@ -236,7 +263,7 @@ module MyAccount
     # Use the FOLIO EdgePatron API to retrieve a user's user record from FOLIO (*not* the user's account,
     # which here refers to his/her checkouts and fines/fees).
     def get_user_record
-      netid = params['netid']
+      netid = user
       url = ENV['OKAPI_URL']
       tenant = ENV['OKAPI_TENANT']
       user = CUL::FOLIO::Edge.patron_record(url, tenant, folio_token, netid)
@@ -246,7 +273,7 @@ module MyAccount
     # Use the FOLIO EdgePatron API to retrieve a user's account information. This provides lists of checkouts/
     # charged items and fines/fees. This is called by AJAX, so the result is handled there as well.
     def get_folio_data
-      netid = params['netid']
+      netid = user
       url = ENV['OKAPI_URL']
       tenant = ENV['OKAPI_TENANT']
       account = CUL::FOLIO::Edge.patron_account(url, tenant, folio_token, { username: netid })
@@ -315,7 +342,7 @@ module MyAccount
     end
 
     def get_bd_requests
-      netid = params['netid']
+      netid = user
 
       # Using the BD API is an expensive operation, so use the Rails session to cache the
       # response the first time a user accesses her account

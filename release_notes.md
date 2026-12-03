@@ -11,6 +11,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 - When an item is renewed, uncheck the item checkbox in the list; also, show the failed/succeeded message
 in color to distinguish it from the other text.
 
+### Security
+- NetID is taken from session for backend AJAX calls
+- Protect against cross-site scripting vulnerabilities
+- Update preferred Ruby, Rails, and gem versions
+
 ## [2.6.4] - 2026-10-20
 ### Fixed
 - Really, truly, properly handle filtering out of articles from pending/available requests (DACCESS-1001)

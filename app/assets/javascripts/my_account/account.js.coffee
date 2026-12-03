@@ -22,15 +22,12 @@ account =
       account.ajaxComplete(event, request)
 
     # Main data loading section
-    netid = $('#accountData').data('netid')
-
     # Query the FOLIO edge-patron API to retrieve user's checkouts and fines/fees.
     # The account object is passed along to separate handlers to process each
     # type of data individually.
     folioAccountLookup = $.ajax({
       url: "/myaccount/get_folio_data"
       type: "POST"
-      data: { netid }
       success: (data) ->
         if data.code < 300
           account.requests.folio = data.account.holds
@@ -42,7 +39,6 @@ account =
     illiadAccountLookup = $.ajax({
       url: "/myaccount/get_illiad_data"
       type: "POST"
-      data: { netid }
       success: (data) ->
         account.requests.illiad = data
     })
@@ -50,7 +46,6 @@ account =
     bdAccountLookup =$.ajax({
       url: "/myaccount/get_bd_requests"
       type: "POST"
-      data: { netid }
       success: (data) ->
         newData = []
         for index, value of data
@@ -94,13 +89,12 @@ account =
     $.ajax({
       url: "/myaccount/get_user_record"
       type: "POST"
-      data: { netid: netid }
       error: (jqXHR, textStatus, error) -> 
-        account.logError("couldn't retrieve user record from FOLIO for #{netid} (#{error})")
+        account.logError("couldn't retrieve user record from FOLIO (#{error})")
       success: (data) ->
         account.userRecord = data.user
         nameSection = data.user.personal
-        $('#userName').html("#{nameSection['firstName']} #{nameSection['lastName']}")
+        $('#userName').text("#{nameSection['firstName']} #{nameSection['lastName']}")
     })
 
   ######### END OF ONLOAD FUNCTION ###########
@@ -143,7 +137,7 @@ account =
         account.logError("couldn't render checkouts template (#{error})")
       success: (data) ->
         $("#checkouts").html(data.record)
-        $('#checkoutsTab').html('Checked out (' + data.locals.checkouts.length + ')')
+        $('#checkoutsTab').text('Checked out (' + data.locals.checkouts.length + ')')
         $('#renew').prop('disabled', true)
         # Enable/disable action buttons if any checkbox is selected
         $("input:checkbox").click ->
@@ -212,11 +206,24 @@ account =
         account.logError("couldn't add catalog link for #{entry.id} (#{error})")
       success: (data) ->
         account.addSourceBadge(entry.item.itemId, data.source)
-        if data.link != null
-          # Find the correct item title and add the link
-          title = $("##{entry.item.itemId} .title").html()
-          $("##{entry.item.itemId} .title").html("<a href='#{data.link}'>#{title}</>")
+        catalogUrl = account.safeCatalogUrl(data.link)
+        row = document.getElementById(entry.item.itemId)
+        if catalogUrl? and row?
+          title = $(row).find('.title')
+          link = $('<a>').attr('href', catalogUrl).text(title.text())
+          title.empty().append(link)
     })
+
+  safeCatalogUrl: (value) ->
+    try
+      url = new URL(value)
+      if url.origin == 'https://catalog.library.cornell.edu' and
+          url.username == '' and url.password == '' and
+          url.pathname.startsWith('/catalog/')
+        return url.href
+    catch error
+      return null
+    null
 
   # If the checkout originates from BorrowDirect or ILLiad, indicate that with a source "badge"
   # in the entry. (Tim Worrall designed these badges originally for the older My Account implementation.)
@@ -238,7 +245,7 @@ account =
       success: (data) ->
         fineTotal = '$' + accountData.account.totalCharges.amount
         $('#fines').html(data.record)
-        $('#finesTab').html('Fines and fees (' + fineTotal + ')')
+        $('#finesTab').text('Fines and fees (' + fineTotal + ')')
     })
 
   # Populate requests in the UI
@@ -316,7 +323,7 @@ account =
         account.logError("couldn't render available requests template (#{error})")
       success: (data) ->
         $('#available-requests').html(data.record)
-        $('#availableTab').html('Ready for pickup (' + data.locals.available_requests.length + ')')
+        $('#availableTab').text('Ready for pickup (' + data.locals.available_requests.length + ')')
         account.setActionButtonState()
         account.setEventHandlers()
     })
@@ -329,7 +336,7 @@ account =
         account.logError("couldn't render pending requests template (#{error})")
       success: (data) ->
         $("#pending-requests").html(data.record)
-        $('#pendingTab').html('Pending requests (' + data.locals.pending_requests.length + ')')
+        $('#pendingTab').text('Pending requests (' + data.locals.pending_requests.length + ')')
         account.setActionButtonState()
         account.setEventHandlers()
     })
@@ -350,12 +357,11 @@ account =
           displayName = data.service_point.name
           # Remove ' Service Point' from the end if present, leaving just "Olin", "Mann", etc.
           displayName = displayName.replace(/ Service Point$/, '')
-        $("##{requestId} td.location").html(displayName)
+        $("##{requestId} td.location").text(displayName)
         return data.service_point
     })
 
   renewItems: () ->
-    netid = $('#accountData').data('netid')
     ids = []
     $('#checkouts input:checked').each () -> ids.push(this.id)
 
@@ -364,7 +370,7 @@ account =
 
     promises = []
     ids.forEach (id) ->
-      promises.push(account.renewItem(netid, id).catch (error) -> return error)
+      promises.push(account.renewItem(id).catch (error) -> return error)
 
     Promise.all(promises)
       .then (result) ->
@@ -388,12 +394,12 @@ account =
         $('#request-loading-spinner').addClass('d-none')
 
   # Return a promise that renews a single item
-  renewItem: (netid, id) ->
+  renewItem: (id) ->
     return new Promise (resolve, reject) =>
       $.ajax({
         url: "/myaccount/ajax_renew"
         type: "POST"
-        data: { netid: netid, itemId: id }
+        data: { itemId: id }
         error: (jqXHR, textStatus, error) ->
           account.logError("unable to renew item #{id} (#{error})")
           account.updateItemStatus(id, { code: 400 })
@@ -410,7 +416,6 @@ account =
       })
 
   cancelItems: () ->
-    netid = $('#accountData').data('netid')
     ids = []
     $('#pending-requests input:checked').each () -> ids.push(this.id)
 
@@ -419,7 +424,7 @@ account =
 
     promises = []
     ids.forEach (id) ->
-      promises.push(account.cancelRequest(netid, id).catch (error) -> return error)
+      promises.push(account.cancelRequest(id).catch (error) -> return error)
 
     Promise.all(promises)
       .then (result) ->
@@ -440,7 +445,7 @@ account =
         $('#request-loading-spinner').addClass('d-none')
 
   # Return a promise that cancels a single request
-  cancelRequest: (netid, id) ->
+  cancelRequest: (id) ->
     new Promise (resolve, reject) =>
       $.ajax({
         url: "/myaccount/ajax_cancel"
@@ -471,10 +476,13 @@ account =
     else
       message = 'Renewal failed'
       messageClass = 'text-danger'
-    $("##{id} td.status").html("<span class='#{messageClass}'>#{message}</span>")
+    row = document.getElementById(id)
+    if row?
+      status = $(row).find('td.status')
+      status.empty().append($('<span>').addClass(messageClass).text(message))
     if result.code < 300
       # Uncheck the checkbox for this item
-      $("tr.item[id='#{id}'] input:checkbox").prop('checked', false)
+      $(row).find('input:checkbox').prop('checked', false) if row?
       # Move the item down in the table to keep it sorted by due date
       account.moveItemByDate(id, result.due_date)
 
@@ -503,18 +511,28 @@ account =
       if msgType
         alert_type = 'alert-danger' unless msgType.indexOf("error") is -1
       unless msgType? and msgType.indexOf("keep") is 0
-        account.setFlash(alert_type, msg)
+        account.setFlash(alert_type, msg, true)
   
-  setFlash: (type, message) ->
-    # Add flash message if there is any text to display
-    $("#main-flashes").replaceWith("<div id='main-flashes'>
-      <div class='alert alert-dismissible " + type + "'>
-        <button type='button' class='btn-close' data-bs-dismiss='alert' aria-label='Close'></button>
-        #{message}
-      </div>
-    ") if message
-    #delete the flash message (if it was there before) when an ajax request returns no flash message
-    $("#main-flashes").replaceWith("<div id='main-flashes'></div>") unless message
+  setFlash: (type, message, allowLinks = false) ->
+    flashes = $('#main-flashes')
+    if message
+      allowedTypes = ['alert-success', 'alert-warning', 'alert-danger']
+      alertType = if allowedTypes.includes(type) then type else 'alert-danger'
+      alert = $('<div>').addClass("alert alert-dismissible #{alertType}")
+      closeButton = $('<button>')
+        .attr('type', 'button')
+        .addClass('btn-close')
+        .attr('data-bs-dismiss', 'alert')
+        .attr('aria-label', 'Close')
+      alert.append(closeButton)
+      if allowLinks
+        # X-Message is sanitized server-side to allow only safe links.
+        alert.append($('<div>').html(message).contents())
+      else
+        alert.append(document.createTextNode(String(message)))
+      flashes.empty().append(alert)
+    else
+      flashes.empty()
 
   logError: (message) ->
     console.log("MyAccount error: #{message}")
