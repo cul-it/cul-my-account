@@ -3,11 +3,10 @@ module MyAccount
     isolate_namespace MyAccount
 
     config.autoload_paths += Dir["#{config.root}/spec/support"]
-    config.assets.paths << config.root.join('/engines/my_account/app/assets/javascripts')
-    config.assets.precompile << "my_account/application.js"
-    config.assets.precompile << "my_account/account.js.coffee"
-    config.assets.precompile << "my_account/tablesort.js.coffee"
-    config.assets.precompile << "my_account/privacy.js.coffee"
+    config.assets.precompile << "my_account/account.js"
+    config.assets.precompile << "my_account/tablesort.js"
+    config.assets.precompile << "my_account/privacy.js"
+    config.assets.precompile << "my_account/application.css"
 
     config.to_prepare do
       # Make the main Blacklight app's helpers available to the engine.
