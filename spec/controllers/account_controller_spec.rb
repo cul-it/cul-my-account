@@ -315,6 +315,11 @@ RSpec.describe MyAccount::AccountController, type: :controller do
       expect(JSON.parse(response.body)).to have_key('record')
     end
 
+    it 'accepts a JSON array of fines' do
+      post :ajax_fines, params: { fines: [{ amount: 5 }] }, as: :json
+      expect(JSON.parse(response.body).dig('locals', 'fines').length).to eq(1)
+    end
+
     it 'renders normalized date and amount sort values' do
       allow(controller).to receive(:render_to_string).and_call_original
       post :ajax_fines, params: { fines: {
@@ -335,6 +340,11 @@ RSpec.describe MyAccount::AccountController, type: :controller do
       expect(response.content_type).to start_with('application/json')
       expect(JSON.parse(response.body)).to have_key('record')
     end
+
+    it 'accepts a JSON array of requests' do
+      post :ajax_illiad_available, params: { requests: [{ iid: '1', status: 'waiting' }] }, as: :json
+      expect(JSON.parse(response.body).dig('locals', 'available_requests').length).to eq(1)
+    end
   end
 
   describe 'POST #ajax_illiad_pending' do
@@ -342,6 +352,11 @@ RSpec.describe MyAccount::AccountController, type: :controller do
       post :ajax_illiad_pending, params: { requests: { '1' => { status: 'pending' } } }
       expect(response.content_type).to start_with('application/json')
       expect(JSON.parse(response.body)).to have_key('record')
+    end
+
+    it 'accepts a JSON array of requests' do
+      post :ajax_illiad_pending, params: { requests: [{ iid: '1', status: 'pending' }] }, as: :json
+      expect(JSON.parse(response.body).dig('locals', 'pending_requests').length).to eq(1)
     end
 
     it 'renders sortable dates for FOLIO and ILLiad requests and leaves missing dates blank' do

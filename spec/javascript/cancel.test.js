@@ -1,0 +1,148 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const test = require('node:test');
+const vm = require('node:vm');
+
+const source = fs.readFileSync(
+  path.join(__dirname, '../../app/assets/javascripts/my_account/account.js'),
+  'utf8'
+);
+
+function setup(selectedIds, cancelResult) {
+  const rows = [];
+  const checkboxes = [];
+  const pendingTab = { textContent: '' };
+  const pendingPanel = {
+    children: [],
+    replaceChildren(...children) { this.children = children; }
+  };
+  const flash = {
+    children: [],
+    replaceChildren(...children) { this.children = children; }
+  };
+  const spinners = [{
+    classList: {
+      added: [],
+      add(value) { this.added.push(value); },
+      remove() {}
+    }
+  }];
+
+  selectedIds.forEach((id) => {
+    const checkbox = { id, checked: true };
+    checkboxes.push(checkbox);
+    rows.push({
+      id,
+      removed: false,
+      remove() {
+        this.removed = true;
+        rows.splice(rows.indexOf(this), 1);
+      }
+    });
+  });
+
+  const document = {
+    addEventListener: () => {},
+    querySelector: (selector) => {
+      if (selector === 'meta[name="csrf-token"]') return { content: 'token' };
+      if (selector === '#main-flashes') return flash;
+      if (selector === '#pendingTab') return pendingTab;
+      if (selector === '#pending-requests') return pendingPanel;
+      if (selector === '.tab-pane.active') return { id: 'pending-requests' };
+      if (selector === '#cancel') {
+        return { setAttribute() {}, textContent: '', disabled: false };
+      }
+      throw new Error(`Unexpected selector: ${selector}`);
+    },
+    querySelectorAll: (selector) => {
+      if (selector === '#pending-requests tr.item input[type="checkbox"]:checked:not(.select-all)') {
+        return checkboxes;
+      }
+      if (selector === '#pending-requests tr.item') return rows;
+      if (selector === '#request-loading-spinner') return spinners;
+      throw new Error(`Unexpected selector: ${selector}`);
+    },
+    getElementById: (id) => id === 'pending-requests'
+      ? pendingPanel
+      : rows.find((row) => row.id === id),
+    createElement: (tagName) => ({
+      tagName,
+      className: '',
+      textContent: '',
+      children: [],
+      attributes: {},
+      append(...children) { this.children.push(...children); },
+      setAttribute(name, value) { this.attributes[name] = value; }
+    }),
+    createTextNode: (text) => ({ textContent: text })
+  };
+  const requests = [];
+  const context = {
+    document,
+    window: { scrollTo() {} },
+    fetch: async (url, options) => {
+      const body = JSON.parse(options.body);
+      requests.push({ url, body });
+      return jsonResponse(cancelResult(body.requestId));
+    }
+  };
+
+  vm.runInNewContext(source, context, { filename: 'account.js' });
+  const account = vm.runInContext('account', context);
+  account.setActionButtonState = () => {};
+  account.logError = (message) => { throw new Error(message); };
+  return { account, flash, pendingPanel, pendingTab, requests, rows, spinners };
+}
+
+function jsonResponse(data) {
+  return { ok: true, json: async () => data };
+}
+
+test('cancels selected requests, removes successes, and reports partial failures', async () => {
+  const { account, flash, pendingTab, requests, rows, spinners } = setup(
+    ['request-1', 'request-2'],
+    (id) => id === 'request-1'
+      ? { code: 204 }
+      : { code: 400, error: { errors: [{ message: 'Request cannot be cancelled' }] } }
+  );
+
+  await account.cancelItems();
+
+  assert.deepEqual(requests.map(({ url, body }) => [url, body]), [
+    ['/myaccount/ajax_cancel', { requestId: 'request-1' }],
+    ['/myaccount/ajax_cancel', { requestId: 'request-2' }]
+  ]);
+  assert.equal(rows.some((row) => row.id === 'request-1'), false);
+  assert.equal(rows.some((row) => row.id === 'request-2'), true);
+  assert.equal(pendingTab.textContent, 'Pending requests (1)');
+  assert.equal(flash.children[0].className, 'alert alert-dismissible alert-warning');
+  assert.equal(flash.children[0].children[1].textContent, 'Some requests could not be cancelled');
+  assert.deepEqual(spinners[0].classList.added, ['d-none']);
+});
+
+test('shows the empty state when all selected requests are cancelled', async () => {
+  const { account, pendingPanel, pendingTab } = setup(
+    ['request-1'],
+    () => ({ code: 204 })
+  );
+
+  await account.cancelItems();
+
+  assert.equal(pendingTab.textContent, 'Pending requests (0)');
+  assert.equal(pendingPanel.children[0].className, 'no-results');
+  assert.equal(pendingPanel.children[0].textContent, 'You have no pending requests.');
+});
+
+test('cancels a duplicated request ID once and removes duplicate rows', async () => {
+  const { account, requests, rows, pendingTab } = setup(
+    ['duplicate-request', 'duplicate-request'],
+    () => ({ code: 204 })
+  );
+
+  await account.cancelItems();
+
+  assert.equal(requests.length, 1);
+  assert.equal(rows.length, 0);
+  assert.equal(pendingTab.textContent, 'Pending requests (0)');
+});

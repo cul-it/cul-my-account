@@ -190,3 +190,53 @@ test('adds safe catalog links and source badges to checkout rows', async () => {
   assert.equal(badgeContainer.children[0].className, 'badge bg-primary');
   assert.equal(account.safeCatalogUrl('https://example.com/catalog/123'), null);
 });
+
+test('accepts the successful ILLiad response shape without logging an error', async () => {
+  const { account } = setup();
+  const errors = [];
+  account.logError = (message) => errors.push(message);
+  account.postQuery = async (url) => {
+    if (url === '/myaccount/get_folio_data') {
+      return {
+        code: 200,
+        account: { holds: [], loans: [], charges: [], totalCharges: { amount: 0 } }
+      };
+    }
+    if (url === '/myaccount/get_illiad_data') return { available: [], pending: [] };
+    if (url === '/myaccount/get_bd_requests') return [];
+    throw new Error(`Unexpected URL: ${url}`);
+  };
+  account.showCheckouts = async () => {};
+  account.showFines = async () => {};
+  account.showRequests = async () => {};
+
+  await account.loadAccountData();
+
+  assert.deepEqual(errors, []);
+});
+
+test('logs the message returned when the ILLiad lookup fails', async () => {
+  const { account } = setup();
+  const errors = [];
+  account.logError = (message) => errors.push(message);
+  account.postQuery = async (url) => {
+    if (url === '/myaccount/get_folio_data') {
+      return {
+        code: 200,
+        account: { holds: [], loans: [], charges: [], totalCharges: { amount: 0 } }
+      };
+    }
+    if (url === '/myaccount/get_illiad_data') {
+      return [null, null, null, null, null, 'ILLiad lookup failed'];
+    }
+    if (url === '/myaccount/get_bd_requests') return [];
+    throw new Error(`Unexpected URL: ${url}`);
+  };
+  account.showCheckouts = async () => {};
+  account.showFines = async () => {};
+  account.showRequests = async () => {};
+
+  await account.loadAccountData();
+
+  assert.deepEqual(errors, ['ILLiad lookup failed']);
+});

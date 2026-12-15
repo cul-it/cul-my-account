@@ -56,7 +56,7 @@ const account = {
 
   async loadAccountData() {
     const folioQuery = account.postQuery('/myaccount/get_folio_data').then((data) => {
-      if (data.code < 300) {
+      if (account.isSuccessfulApiResult(data)) {
         account.requests.folio = data.account.holds;
         account.showCheckouts(data);
         account.showFines(data);
@@ -82,14 +82,15 @@ const account = {
     try {
       const [folioAccount, illiadAccount] = await Promise.all([folioQuery, illiadQuery, bdQuery]);
 
-      if (folioAccount.code > 200) {
+      if (!account.isSuccessfulApiResult(folioAccount)) {
         account.logError(`FOLIO query failed with error ${folioAccount.error} (${folioAccount.code})`);
         document.querySelector('#checkouts').textContent =
           "Couldn't retrieve account information. Please ask a librarian for assistance.";
       }
 
-      if (illiadAccount[0] === undefined) {
-        account.logError("couldn't retrieve user account data from ILLiad");
+      if (!Array.isArray(illiadAccount?.pending) || !Array.isArray(illiadAccount?.available)) {
+        const errorMessage = Array.isArray(illiadAccount) ? illiadAccount[5] : null;
+        account.logError(errorMessage || "couldn't retrieve user account data from ILLiad");
       }
 
       await account.showRequests(
@@ -144,6 +145,11 @@ const account = {
       throw new Error(`${url}: HTTP ${response.status}`);
     }
     return response.json();
+  },
+
+  isSuccessfulApiResult: (result) => {
+    const code = Number(result?.code);
+    return Number.isFinite(code) && code >= 200 && code < 300;
   },
 
   showCheckouts: async (accountData) => {
@@ -456,6 +462,89 @@ const account = {
     }
   },
 
+  cancelItems: async () => {
+    const selectedRequestIds = Array.from(
+      document.querySelectorAll(
+        '#pending-requests tr.item input[type="checkbox"]:checked:not(.select-all)'
+      )
+    ).map((checkbox) => checkbox.id).filter(Boolean);
+    const requestIds = [...new Set(selectedRequestIds)];
+
+    if (requestIds.length === 0) {
+      document.querySelectorAll('#request-loading-spinner').forEach((spinner) => {
+        spinner.classList.add('d-none');
+      });
+      return;
+    }
+
+    try {
+      const results = await Promise.allSettled(
+        requestIds.map((id) => account.cancelRequest(id))
+      );
+      const failures = results.filter((result) => result.status === 'rejected');
+
+      if (failures.length === 0) {
+        account.setFlash('alert-success', 'Cancellation complete');
+      } else if (failures.length === requestIds.length) {
+        account.setFlash('alert-danger', 'None of the selected requests could be cancelled');
+      } else {
+        account.setFlash('alert-warning', 'Some requests could not be cancelled');
+      }
+
+      window.scrollTo(0, 0);
+    } finally {
+      document.querySelectorAll('#request-loading-spinner').forEach((spinner) => {
+        spinner.classList.add('d-none');
+      });
+      account.setActionButtonState();
+    }
+  },
+
+  cancelRequest: async (id) => {
+    let result;
+    try {
+      result = await account.postQuery('/myaccount/ajax_cancel', { requestId: id });
+    } catch (error) {
+      account.logError(`Unable to cancel request ${id}: ${error.message}`);
+      throw error;
+    }
+
+    // N.B. This operation succeeds if the CUL::FOLIO::Edge gem returns a response correctly.
+    // That does not mean that *cancellation* has succeeded; for that, check the response code
+    // in result
+    if (!account.isSuccessfulApiResult(result)) {
+      const detail = result?.error?.errors?.[0]?.message ||
+        result?.error?.message || result?.error || 'Cancellation failed';
+      const error = new Error(`Unable to cancel request ${id}: ${detail}`);
+      account.logError(error.message);
+      throw error;
+    }
+
+    account.removeEntry(id);
+    return result;
+  },
+
+  // Remove an entry from the pending requests table by its ID after a successful cancellation
+  removeEntry: (id) => {
+    Array.from(document.querySelectorAll('#pending-requests tr.item')).forEach((row) => {
+      if (row.id === id) row.remove();
+    });
+
+    const remaining = document.querySelectorAll('#pending-requests tr.item').length;
+    const pendingTab = document.querySelector('#pendingTab');
+    if (pendingTab) pendingTab.textContent = `Pending requests (${remaining})`;
+
+    if (remaining === 0) {
+      const pendingRequests = document.getElementById('pending-requests');
+      if (pendingRequests) {
+        const message = document.createElement('p');
+        message.className = 'no-results';
+        message.textContent = 'You have no pending requests.';
+        pendingRequests.replaceChildren(message);
+      }
+    }
+  },
+
   renewItem: async (id) => {
     try {
       // N.B. This operation succeeds if the CUL::FOLIO::Edge gem returns a response correctly.
@@ -464,7 +553,7 @@ const account = {
       const result = await account.postQuery('/myaccount/ajax_renew', { itemId: id });
       account.updateItemStatus(id, result);
 
-      if (result.code >= 300) {
+      if (!account.isSuccessfulApiResult(result)) {
         const message = result.error?.errors?.[0]?.message || result.error || 'Renewal failed';
         const error = new Error(message);
         error.result = result;
@@ -484,7 +573,7 @@ const account = {
     const row = document.getElementById(id);
     if (!row) return;
 
-    const succeeded = result.code < 300;
+    const succeeded = account.isSuccessfulApiResult(result);
     const status = row.querySelector('td.status');
     if (status) {
       const message = document.createElement('span');
