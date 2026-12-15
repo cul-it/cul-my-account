@@ -13,7 +13,7 @@
       %tbody
         - @fines.each do |f|
           %tr
-            %td
+            %td{ 'data-timestamp' => f['accrualDate'].to_date.iso8601 }
               = f['accrualDate'].to_date.strftime('%-m/%-d/%y')
             %td{
               data: (Rails.env.development? ? { blur_target: true } : {}),
@@ -22,7 +22,7 @@
               = f.dig('item', 'title')
             %td
               = f['reason']
-            %td
+            %td{ 'data-sort-value' => f['chargeAmount']['amount'] }
               = number_to_currency(f['chargeAmount']['amount'])
 %p
   = link_to "View fine rates", "https://www.library.cornell.edu/collections/borrow-renew-return/policies/#fines"

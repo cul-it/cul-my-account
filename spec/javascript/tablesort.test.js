@@ -9,7 +9,10 @@ const source = fs.readFileSync(
   'utf8'
 );
 
-function setup() {
+function setup(rows = [
+  { children: [cell('A'), cell('10')] },
+  { children: [cell('B'), cell('2')] }
+]) {
   const listeners = {};
   const announcement = { textContent: '' };
   const document = {
@@ -19,13 +22,10 @@ function setup() {
       return announcement;
     }
   };
-  vm.runInNewContext(source, { document }, { filename: 'tablesort.js' });
+  const context = { document };
+  vm.runInNewContext(source, context, { filename: 'tablesort.js' });
   listeners.DOMContentLoaded();
 
-  const rows = [
-    { children: [cell('A'), cell('10')] },
-    { children: [cell('B'), cell('2')] }
-  ];
   const tbody = {
     querySelectorAll: (selector) => {
       assert.equal(selector, 'tr');
@@ -74,11 +74,11 @@ function setup() {
     return prevented;
   }
 
-  return { rows, headers, header, dispatch, announcement };
+  return { rows, headers, header, dispatch, announcement, context };
 }
 
-function cell(textContent) {
-  return { textContent, getAttribute: () => null };
+function cell(textContent, attributes = {}) {
+  return { textContent, getAttribute: (name) => attributes[name] ?? null };
 }
 
 test('sorts a dynamically added table by the clicked header column', () => {
@@ -97,6 +97,35 @@ test('sorts a dynamically added table by the clicked header column', () => {
   dispatch('click', child);
   assert.deepEqual(rows.map((row) => row.children[1].textContent), ['10', '2']);
   assert.equal(count.attributes['aria-sort'], 'descending');
+});
+
+test('sorts normalized dates chronologically and keeps missing dates last', () => {
+  const { rows, headers, dispatch } = setup([
+    { children: [cell('A'), cell('2/1/24', { 'data-timestamp': '2024-02-01' })] },
+    { children: [cell('B'), cell('')] },
+    { children: [cell('C'), cell('10/1/23', { 'data-timestamp': '2023-10-01' })] }
+  ]);
+  const target = { closest: () => headers[1] };
+
+  dispatch('click', target);
+  assert.deepEqual(rows.map((row) => row.children[1].textContent), ['10/1/23', '2/1/24', '']);
+  dispatch('click', target);
+  assert.deepEqual(rows.map((row) => row.children[1].textContent), ['2/1/24', '10/1/23', '']);
+});
+
+test('sorts currency by its numeric value without exposing sortTable globally', () => {
+  const { rows, headers, dispatch, context } = setup([
+    { children: [cell('A'), cell('$1,000.00', { 'data-sort-value': '1000.00' })] },
+    { children: [cell('B'), cell('$50.00', { 'data-sort-value': '50.00' })] },
+    { children: [cell('C'), cell('$0.00', { 'data-sort-value': '0' })] }
+  ]);
+  const target = { closest: () => headers[1] };
+
+  assert.equal(context.sortTable, undefined);
+  dispatch('click', target);
+  assert.deepEqual(rows.map((row) => row.children[1].textContent), ['$0.00', '$50.00', '$1,000.00']);
+  dispatch('click', target);
+  assert.deepEqual(rows.map((row) => row.children[1].textContent), ['$1,000.00', '$50.00', '$0.00']);
 });
 
 test('supports Enter and Space but ignores other keys and nonsortable headers', () => {

@@ -313,6 +313,19 @@ RSpec.describe MyAccount::AccountController, type: :controller do
       expect(response.content_type).to start_with('application/json')
       expect(JSON.parse(response.body)).to have_key('record')
     end
+
+    it 'renders normalized date and amount sort values' do
+      allow(controller).to receive(:render_to_string).and_call_original
+      post :ajax_fines, params: { fines: {
+        '1' => { accrualDate: '2023-10-01', chargeAmount: { amount: '1000.00' } }
+      } }
+
+      cells = Nokogiri::HTML.fragment(JSON.parse(response.body)['record']).css('tbody tr td')
+      expect(cells[0]['data-timestamp']).to eq('2023-10-01')
+      expect(cells[0].text.strip).to eq('10/1/23')
+      expect(cells[3]['data-sort-value']).to eq('1000.00')
+      expect(cells[3].text.strip).to eq('$1,000.00')
+    end
   end
 
   describe 'POST #ajax_illiad_available' do
@@ -328,6 +341,19 @@ RSpec.describe MyAccount::AccountController, type: :controller do
       post :ajax_illiad_pending, params: { requests: { '1' => { status: 'pending' } } }
       expect(response.content_type).to start_with('application/json')
       expect(JSON.parse(response.body)).to have_key('record')
+    end
+
+    it 'renders sortable dates for FOLIO and ILLiad requests and leaves missing dates blank' do
+      allow(controller).to receive(:render_to_string).and_call_original
+      post :ajax_illiad_pending, params: { requests: {
+        '1' => { iid: '1', requestDate: '2024-02-01T10:00:00Z' },
+        '2' => { iid: '2', system: 'illiad', requestDate: '10/1/23' },
+        '3' => { iid: '3', system: 'bd' }
+      } }
+
+      dates = Nokogiri::HTML.fragment(JSON.parse(response.body)['record']).css('tbody tr td.date')
+      expect(dates.map { |date| date['data-timestamp'] }).to eq(['2024-02-01', '2023-10-01', nil])
+      expect(dates.map { |date| date.text.strip }).to eq(['2/1/24', '10/1/23', ''])
     end
   end
 

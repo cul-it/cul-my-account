@@ -41,20 +41,21 @@ document.addEventListener('DOMContentLoaded', () => {
       });
 
     document.querySelector('#sort-announcement').textContent = `${header.textContent.trim()} sorted in ${newSort} order`;
-    this.sortTable(table, columnIndex, !isAscending);
+    sortTable(table, columnIndex, !isAscending);
   };
 
   document.addEventListener('click', handleSort);
   document.addEventListener('keydown', handleSort);
 
   /**
-   * Sort and reorder a table's body rows by a column. Non-empty timestamps
-   * take precedence over numeric values and locale-aware text comparison.
+   * Sort and reorder a table's body rows by a column. Explicit sort values and
+   * timestamps take precedence over numeric values and text. Missing explicit
+   * values sort last in either direction.
    * @param {HTMLTableElement} table
    * @param {number} columnIndex - Index of the column to sort.
    * @param {boolean} ascending - Whether to sort in ascending order.
    */
-  this.sortTable = (table, columnIndex, ascending) => {
+  const sortTable = (table, columnIndex, ascending) => {
     const tbody = table.querySelector('tbody');
     const rows = Array.from(tbody.querySelectorAll('tr'));
 
@@ -62,20 +63,35 @@ document.addEventListener('DOMContentLoaded', () => {
     rows.sort((a, b) => {
       const cellA = a.children[columnIndex].textContent.trim();
       const cellB = b.children[columnIndex].textContent.trim();
+      const aSortValue = a.children[columnIndex].getAttribute('data-sort-value');
+      const bSortValue = b.children[columnIndex].getAttribute('data-sort-value');
       const aTimestamp = a.children[columnIndex].getAttribute('data-timestamp');
       const bTimestamp = b.children[columnIndex].getAttribute('data-timestamp');
 
-      if (aTimestamp && bTimestamp) {
+      if (aSortValue || bSortValue) {
+        if (!aSortValue) return 1;
+        if (!bSortValue) return -1;
+        if (!isNaN(aSortValue) && !isNaN(bSortValue)) {
+          return ascending ? aSortValue - bSortValue : bSortValue - aSortValue;
+        }
+        return ascending ? aSortValue.localeCompare(bSortValue) : bSortValue.localeCompare(aSortValue);
+      }
+
+      if (aTimestamp || bTimestamp) {
+        if (!aTimestamp) return 1;
+        if (!bTimestamp) return -1;
         return ascending ? aTimestamp.localeCompare(bTimestamp) : bTimestamp.localeCompare(aTimestamp);
       }
       else if (!isNaN(cellA) && !isNaN(cellB)) {
         return ascending ? cellA - cellB : cellB - cellA;
       }
-      // Fallback to string comparison if no timestamps or numeric values are found
+
+      // Fall back to string comparison if no timestamps or numeric values are found
       return ascending
         ? cellA.localeCompare(cellB, undefined, { numeric: true }) 
         : cellB.localeCompare(cellA, undefined, { numeric: true });
     });
+
     // Append rows back to the table
     rows.forEach((row) => tbody.appendChild(row));
   };
