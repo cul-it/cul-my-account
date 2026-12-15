@@ -1,0 +1,118 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const test = require('node:test');
+const vm = require('node:vm');
+
+const source = fs.readFileSync(
+  path.join(__dirname, '../../app/assets/javascripts/my_account/account.js'),
+  'utf8'
+);
+
+function setup(selectedIds) {
+  const rows = new Map();
+  const statuses = [];
+  const spinners = [];
+  const flash = { children: [], replaceChildren(...children) { this.children = children; } };
+  const selectedCheckboxes = selectedIds.map((id) => {
+    const checkbox = { id, checked: true };
+    const status = {
+      children: [],
+      replaceChildren(...children) {
+        this.children = children;
+        statuses.push({ id, child: children[0] });
+      }
+    };
+    const dateCell = { dataset: { timestamp: '2024-01-01' }, textContent: '' };
+    const row = {
+      querySelector: (selector) => {
+        if (selector === 'td.status') return status;
+        if (selector === 'input[type="checkbox"]') return checkbox;
+        if (selector === 'td.date') return dateCell;
+        throw new Error(`Unexpected row selector: ${selector}`);
+      },
+      closest: (selector) => selector === 'tbody' ? {} : null
+    };
+    rows.set(id, row);
+    return checkbox;
+  });
+  const spinner = {
+    classList: {
+      add() {},
+      remove() {}
+    }
+  };
+  spinners.push(spinner);
+
+  const document = {
+    addEventListener: () => {},
+    querySelector: (selector) => {
+      if (selector === 'meta[name="csrf-token"]') return { content: 'token' };
+      if (selector === '#checkouts-table thead th[data-default-sort]') {
+        return { classList: { contains: () => false } };
+      }
+      if (selector === '#main-flashes') return flash;
+      throw new Error(`Unexpected selector: ${selector}`);
+    },
+    querySelectorAll: (selector) => {
+      if (selector === '#checkouts tr.item input[type="checkbox"]:checked:not(.select-all)') {
+        return selectedCheckboxes;
+      }
+      if (selector === '#checkouts td.status') {
+        return Array.from(rows.values(), (row) => row.querySelector('td.status'));
+      }
+      if (selector === '#request-loading-spinner') return spinners;
+      throw new Error(`Unexpected selector: ${selector}`);
+    },
+    getElementById: (id) => rows.get(id),
+    createElement: (tagName) => ({
+      tagName,
+      className: '',
+      textContent: '',
+      children: [],
+      attributes: {},
+      append(...children) { this.children.push(...children); },
+      setAttribute(name, value) { this.attributes[name] = value; }
+    }),
+    createTextNode: (text) => ({ textContent: text })
+  };
+  const context = {
+    document,
+    window: { scrollTo() {} },
+    fetch: async (_url, options) => {
+      const { itemId } = JSON.parse(options.body);
+      if (itemId === 'item-1') {
+        return jsonResponse({ code: 200, due_date: '2025-01-15T00:00:00Z' });
+      }
+      return jsonResponse({
+        code: 400,
+        error: { errors: [{ message: 'Not renewable' }] }
+      });
+    }
+  };
+
+  vm.runInNewContext(source, context, { filename: 'account.js' });
+  const account = vm.runInContext('account', context);
+  account.setActionButtonState = () => {};
+  account.logError = (message) => { throw new Error(message); };
+  return { account, flash, rows, statuses };
+}
+
+function jsonResponse(data) {
+  return { ok: true, json: async () => data };
+}
+
+test('renews selected checkouts, reports partial failure, and updates row statuses', async () => {
+  const { account, flash, rows, statuses } = setup(['item-1', 'item-2']);
+
+  await account.renewItems();
+
+  assert.equal(rows.get('item-1').querySelector('input[type="checkbox"]').checked, false);
+  assert.equal(rows.get('item-2').querySelector('input[type="checkbox"]').checked, true);
+  assert.deepEqual(statuses.map(({ id, child }) => [id, child.textContent, child.className]), [
+    ['item-1', 'Renewed', 'text-success'],
+    ['item-2', 'Renewal failed', 'text-danger']
+  ]);
+  assert.equal(flash.children[0].className, 'alert alert-dismissible alert-warning');
+  assert.equal(flash.children[0].children[1].textContent, 'Some items could not be renewed');
+});

@@ -1,0 +1,603 @@
+document.addEventListener('DOMContentLoaded', () => {
+  account.initialize();
+});
+
+const account = {
+  requests: {
+    folio: [],
+    illiad: [],
+    bd: []
+  },
+  userRecord: null,
+
+  initialize: () => {
+    account.registerEventHandlers();
+    account.loadAccountData();
+    account.loadUserRecord();
+  },
+
+  registerEventHandlers: () => {
+    // Handle changes to checkboxes, including "select all" checkboxes
+    document.addEventListener('change', (event) => {
+      const checkbox = event.target;
+      if (checkbox.type !== 'checkbox') return;
+
+      if (checkbox.classList.contains('select-all')) {
+        const tab = checkbox.closest('.tab-pane');
+        tab?.querySelectorAll('tr.item input[type="checkbox"]').forEach((itemCheckbox) => {
+          itemCheckbox.checked = checkbox.checked;
+        });
+      }
+
+      account.setActionButtonState();
+    });
+
+    // Handle clicks on the cancel and renew buttons
+    document.addEventListener('click', (event) => {
+      const button = event.target.closest('#cancel, #renew');
+      if (!button) return;
+
+      event.preventDefault();
+      event.stopPropagation();
+      document.querySelectorAll('#request-loading-spinner').forEach((spinner) => {
+        spinner.classList.remove('d-none');
+      });
+
+      if (button.id === 'cancel') {
+        account.cancelItems();
+      } else if (button.id === 'renew') {
+        account.renewItems();
+      }
+    });
+
+    // Update action button state when a tab is shown
+    document.addEventListener('shown.bs.tab', account.setActionButtonState);
+  },
+
+  async loadAccountData() {
+    const folioQuery = account.postQuery('/myaccount/get_folio_data').then((data) => {
+      if (data.code < 300) {
+        account.requests.folio = data.account.holds;
+        account.showCheckouts(data);
+        account.showFines(data);
+      }
+      return data;
+    });
+
+    const illiadQuery = account.postQuery('/myaccount/get_illiad_data').then((data) => {
+      if (data.code >= 300) throw new Error(`ILLiad query failed with error ${data.error} (${data.code})`);
+      account.requests.illiad = data;
+      return data;
+    });
+
+    const bdQuery = account.postQuery('/myaccount/get_bd_requests').then((data) => {
+      if (data.code >= 300) throw new Error(`BorrowDirect query failed with error ${data.error} (${data.code})`);
+      account.requests.bd = data;
+      return data;
+    });
+
+    // FOLIO account data is needed for both the checkout pane and the requests panes.
+    // Requests in FOLIO have to be combined with requests from ILLiad and BD, though,
+    // which takes a bit of manipulation. So we use promises to ensure all data is loaded before proceeding.
+    try {
+      const [folioAccount, illiadAccount] = await Promise.all([folioQuery, illiadQuery, bdQuery]);
+
+      if (folioAccount.code > 200) {
+        account.logError(`FOLIO query failed with error ${folioAccount.error} (${folioAccount.code})`);
+        document.querySelector('#checkouts').textContent =
+          "Couldn't retrieve account information. Please ask a librarian for assistance.";
+      }
+
+      if (illiadAccount[0] === undefined) {
+        account.logError("couldn't retrieve user account data from ILLiad");
+      }
+
+      await account.showRequests(
+        account.requests.folio,
+        account.requests.illiad,
+        account.requests.bd
+      );
+    } catch (error) {
+      account.logError(`Problem combining account lookup results (${error})`);
+    }
+  },
+
+  async loadUserRecord() {
+    try {
+      const data = await account.postQuery('/myaccount/get_user_record');
+      account.userRecord = data.user;
+
+      const nameSection = data.user.personal;
+      document.querySelector('#userName').textContent =
+        `${nameSection.firstName} ${nameSection.lastName}`;
+    } catch (error) {
+      account.logError(`Couldn't retrieve user record from FOLIO: ${error.message}`);
+    }
+  },
+
+  /**
+   * Send a POST request to the specified URL and return a promise for the JSON response.
+   *
+   * @param {string} url - The URL to send the POST request to.
+   * @returns {Promise<Object>} - The JSON response from the server.
+   */
+  postQuery: async (url, body) => {
+    const token = document.querySelector('meta[name="csrf-token"]').content;
+    const headers = {
+      'Accept': 'application/json',
+      'X-CSRF-Token': token,
+      'X-Requested-With': 'XMLHttpRequest'
+    };
+    const options = { method: 'POST', headers };
+
+    if (body !== undefined) {
+      headers['Content-Type'] = 'application/json';
+      options.body = JSON.stringify(body);
+    }
+
+    const response = await fetch(url, {
+      ...options
+    });
+
+    // Handle flash headers here
+    if (!response.ok) {
+      throw new Error(`${url}: HTTP ${response.status}`);
+    }
+    return response.json();
+  },
+
+  showCheckouts: async (accountData) => {
+    try {
+      const response = await fetch('/myaccount/ajax_checkouts', {
+        method: 'POST',
+        headers: {
+          'Accept': 'application/json',
+          'Content-Type': 'application/json',
+          'X-CSRF-Token': document.querySelector('meta[name="csrf-token"]').content,
+          'X-Requested-With': 'XMLHttpRequest'
+        },
+        body: JSON.stringify({ checkouts: accountData.account.loans })
+      });
+
+      if (!response.ok) {
+        throw new Error(`Showing checkouts failed with HTTP ${response.status}`);
+      }
+
+      const data = await response.json();
+
+      account.renderAccountTable('checkouts', data.record);
+      document.querySelector('#checkoutsTab').textContent =
+        `Checked out (${data.locals.checkouts.length})`;
+      account.setActionButtonState();
+
+      data.locals.checkouts.forEach((checkout) => {
+        account.addCatalogLinkAndSource(checkout);
+      });
+    } catch (error) {
+      account.logError(`Couldn't render checkouts: ${error.message}`);
+    }
+  },
+
+  showFines: async (accountData) => {
+    try {
+      const response = await fetch('/myaccount/ajax_fines', {
+        method: 'POST',
+        headers: {
+          'Accept': 'application/json',
+          'Content-Type': 'application/json',
+          'X-CSRF-Token': document.querySelector('meta[name="csrf-token"]').content,
+          'X-Requested-With': 'XMLHttpRequest'
+        },
+        body: JSON.stringify({ fines: accountData.account.charges })
+      });
+
+      if (!response.ok) {
+        throw new Error(`HTTP ${response.status}`);
+      }
+
+      const data = await response.json();
+      const fineTotal = `$${accountData.account.totalCharges.amount}`;
+
+      account.renderAccountTable('fines', data.record);
+      document.querySelector('#finesTab').textContent =
+        `Fines and fees (${fineTotal})`;
+    } catch (error) {
+      account.logError(`Couldn't render fines: ${error.message}`);
+    }
+  },
+
+  /**
+   * Combine FOLIO, ILLiad, and BorrowDirect requests, render the available and
+   * pending request tables, then fill in FOLIO service-point names.
+   */
+  showRequests: async (folioData, illiadData, bdData) => {
+    try {
+      const available = [...(illiadData?.available || [])];
+      let pending = illiadData?.pending || [];
+      const folioTitles = [];
+      const folioServicePoints = [];
+
+      // Determining which requests should appear as pending or available, from three disparate data sources,
+      // entails a number of awkward hacks. Here is the first one. If items from the ILL data feed have a
+      // TransactionStatus of "Checked out in FOLIO", they should be filtered out of the array because they'll
+      // be duplicated (with a more accurate status) in the FOLIO data
+      pending = pending.filter(
+        (request) => request.TransactionStatus !== 'Checked out in FOLIO'
+      );
+
+      // Sort out the FOLIO request data into the format and category expected by the views.
+      folioData.forEach((entry) => {
+        const title = entry.item.title;
+        folioTitles.push(title);
+        const request = {
+          iid: entry.requestId, // N.B. The ID used here for FOLIO requests is the REQUEST ID, not the item ID!
+          tl: title,
+          requestDate: entry.requestDate
+        };
+
+        // Determine whether this request should be categorized as pending or available based on its status.
+        // TODO: This is a weak way of determining available/pending status. Come up with something better?
+        if (typeof entry.status === 'string' &&
+            entry.status.startsWith('Open') &&
+            !entry.status.includes('Awaiting pickup')) {
+          pending.push(request);
+        } else {
+          available.push(request);
+        }
+
+        // Collect FOLIO service point information for later lookup. This will be used to fill in the human-readable
+        // names of the pickup locations once they are retrieved from the server.
+        if (entry.pickupLocationId && entry.requestId) {
+          folioServicePoints.push({
+            id: entry.pickupLocationId,
+            requestId: entry.requestId
+          });
+        }
+      });
+
+      // Do the same sorting with the BorrowDirect data
+      // BD entries come from ReShare and have one of 6 possible stages: PREPARING, LOCAL, ACTIVE,
+      // ACTIVE_PENDING_CONDITIONAL_ANSWER, ACTIVE_SHIPPED, COMPLETED. Anything other than COMPLETED
+      // means the request is still pending.
+
+      const pendingStatuses = ['ENTERED', 'IN_PROCESS', 'REQ_SHIPPED', 'REQ_EXPECTS_TO_SUPPLY'];
+      const availableStatuses = ['REQ_CHECKED_IN'];
+
+      bdData.forEach((entry) => {
+        // Check to see if the entry title matches one of the FOLIO entry titles. This indicates a BD
+        // item that has already been checked in at CUL and is being shown as a FOLIO request there,
+        // so we don't want to duplicate the entry. Title matching is iffy, but maybe it's OK if the
+        // FOLIO record is generated automatically?
+        if (folioTitles.includes(entry.tl)) return;
+
+        const request = {
+          iid: entry.iid, // N.B. The ID used here for FOLIO requests is the REQUEST ID, not the item ID!
+          tl: entry.tl,
+          au: entry.au,
+          system: 'bd',
+          // Olin Library's pickup location is actually '*Olin Library', so strip off the *
+          lo: entry.lo ? entry.lo.replace('*', '') : 'Unknown',
+          shipped: entry.shipped
+        };
+
+        // This is a bit of a hack. An ON_LOAN item is really an available request, but at that point in
+        // the process it shows up as a FOLIO loan item; if we include this one in available_requests,
+        // we'll get a duplicate entry. So we'll ignore items with status ON_LOAN here.
+        // Handle special case for REQ_END_OF_ROTA - no library can fulfill the request
+        if (entry.status !== 'ON_LOAN' && entry.status !== 'REQ_END_OF_ROTA') {
+          if (pendingStatuses.includes(entry.status)) pending.push(request);
+          if (availableStatuses.includes(entry.status)) available.push(request);
+        }
+      });
+
+      // At this point, we have categorized all requests into available and pending,
+      // and filtered out duplicates and special cases. Now we proceed to render the tables
+      // and fetch service point information.
+
+      // Available requests tab:
+      const renderAvailable = account.postQuery(
+        '/myaccount/ajax_illiad_available',
+        { requests: available }
+      ).then((data) => {
+        account.renderAccountTable('available-requests', data.record);
+        document.querySelector('#availableTab').textContent =
+          `Ready for pickup (${data.locals.available_requests.length})`;
+        account.setActionButtonState();
+      }).catch((error) => {
+        account.logError(`Couldn't render available requests: ${error.message}`);
+      });
+
+      // Pending requests tab:
+      const renderPending = account.postQuery(
+        '/myaccount/ajax_illiad_pending',
+        { requests: pending }
+      ).then((data) => {
+        account.renderAccountTable('pending-requests', data.record);
+        document.querySelector('#pendingTab').textContent =
+          `Pending requests (${data.locals.pending_requests.length})`;
+        account.setActionButtonState();
+      }).catch((error) => {
+        account.logError(`Couldn't render pending requests: ${error.message}`);
+      });
+
+      await Promise.all([renderAvailable, renderPending]);
+
+      folioServicePoints.forEach(({ id, requestId }) => {
+        account.getServicePoint(id, requestId);
+      });
+    } catch (error) {
+      account.logError(`Couldn't combine or render requests: ${error.message}`);
+    }
+  },
+
+  renderAccountTable: (containerId, html) => {
+    const container = document.getElementById(containerId);
+    container.innerHTML = html;
+    container.dispatchEvent(new Event('myaccount:table-loaded', { bubbles: true }));
+  },
+
+  getServicePoint: async (id, requestId) => {
+    try {
+      const data = await account.postQuery('/myaccount/ajax_service_point', { sp_id: id });
+      let displayName = data.service_point.discoveryDisplayName;
+
+      // HACK: This is a terrible hack to account for the fact that the display name for Olin SP
+      // is currently "Staff Use Only". We can hope that, one day, this will be fixed in the SP
+      // entry in FOLIO so that we won't need to do this.
+      if (displayName === 'Staff Use Only') {
+        // Remove ' Service Point' from the end if present, leaving just "Olin", "Mann", etc.
+        displayName = data.service_point.name.replace(/ Service Point$/, '');
+      }
+
+      const location = document.getElementById(requestId)?.querySelector('td.location');
+      if (location) location.textContent = displayName;
+    } catch (error) {
+      account.logError(`Couldn't find service point ${id}: ${error.message}`);
+    }
+  },
+
+  // Given a checkout entry, call an ajax method to determine its instance bibid
+  // and create a link to the catalog record, then add the link to the displayed title.
+  // Also add a source badge (indicating a BD or ILL item) if appropriate.
+  addCatalogLinkAndSource: async (entry) => {
+    try {
+      const data = await account.postQuery(
+        '/myaccount/ajax_catalog_link_and_source',
+        { instanceId: entry.item.instanceId }
+      );
+      const itemId = entry.item.itemId;
+
+      account.addSourceBadge(itemId, data.source);
+
+      const catalogUrl = account.safeCatalogUrl(data.link);
+      const title = document.getElementById(itemId)?.querySelector('.title');
+      if (catalogUrl && title) {
+        const link = document.createElement('a');
+        link.href = catalogUrl;
+        link.textContent = title.textContent;
+        title.replaceChildren(link);
+      }
+    } catch (error) {
+      account.logError(`Couldn't add catalog link for ${entry.item.itemId}: ${error.message}`);
+    }
+  },
+
+  safeCatalogUrl: (value) => {
+    try {
+      const url = new URL(value);
+      if (url.origin === 'https://catalog.library.cornell.edu' &&
+          url.username === '' &&
+          url.password === '' &&
+          url.pathname.startsWith('/catalog/')) {
+        return url.href;
+      }
+    } catch (error) {
+      return null;
+    }
+    return null;
+  },
+
+  // If the checkout originates from BorrowDirect or ILLiad, indicate that with a source badge
+  // in the entry. The source indicator has to be set during the instance lookup in account_controller.rb.
+  addSourceBadge: (id, source) => {
+    const labels = {
+      bd: 'BorrowDirect',
+      ill: 'Interlibrary Loan'
+    };
+    const label = labels[source];
+    if (!label) return;
+
+    const badgeContainer = document.getElementById(id)?.querySelector('.source-badge');
+    if (!badgeContainer) return;
+
+    const badge = document.createElement('div');
+    badge.className = 'badge bg-primary';
+    badge.textContent = label;
+    badgeContainer.replaceChildren(badge);
+  },
+
+  renewItems: async () => {
+    const itemIds = Array.from(
+      document.querySelectorAll(
+        '#checkouts tr.item input[type="checkbox"]:checked:not(.select-all)'
+      )
+    ).map((checkbox) => checkbox.id).filter(Boolean);
+
+    if (itemIds.length === 0) {
+      document.querySelectorAll('#request-loading-spinner').forEach((spinner) => {
+        spinner.classList.add('d-none');
+      });
+      return;
+    }
+
+    // Clear the status messages for all selected items before attempting renewal
+    document.querySelectorAll('#checkouts td.status').forEach((status) => {
+      status.textContent = '';
+    });
+
+    try {
+      const results = await Promise.allSettled(itemIds.map((id) => account.renewItem(id)));
+      const failures = results.filter((result) => result.status === 'rejected');
+
+      if (failures.length === 0) {
+        account.setFlash('alert-success', 'Renewal succeeded');
+      } else if (failures.length === itemIds.length) {
+        account.setFlash('alert-warning', `Renewal failed: ${failures[0].reason.message}`);
+      } else {
+        account.setFlash('alert-warning', 'Some items could not be renewed');
+      }
+
+      window.scrollTo(0, 0);
+    } finally {
+      document.querySelectorAll('#request-loading-spinner').forEach((spinner) => {
+        spinner.classList.add('d-none');
+      });
+      account.setActionButtonState();
+    }
+  },
+
+  renewItem: async (id) => {
+    try {
+      // N.B. This operation succeeds if the CUL::FOLIO::Edge gem returns a response correctly.
+      // That does not mean that *renewal* has succeeded; for that, check the response code
+      // in result
+      const result = await account.postQuery('/myaccount/ajax_renew', { itemId: id });
+      account.updateItemStatus(id, result);
+
+      if (result.code >= 300) {
+        const message = result.error?.errors?.[0]?.message || result.error || 'Renewal failed';
+        const error = new Error(message);
+        error.result = result;
+        throw error;
+      }
+
+      return result;
+    } catch (error) {
+      if (!error.result) {
+        account.updateItemStatus(id, { code: 400 });
+      }
+      throw error;
+    }
+  },
+
+  updateItemStatus: (id, result) => {
+    const row = document.getElementById(id);
+    if (!row) return;
+
+    const succeeded = result.code < 300;
+    const status = row.querySelector('td.status');
+    if (status) {
+      const message = document.createElement('span');
+      message.className = succeeded ? 'text-success' : 'text-danger';
+      message.textContent = succeeded ? 'Renewed' : 'Renewal failed';
+      status.replaceChildren(message);
+    }
+
+    if (succeeded) {
+      const checkbox = row.querySelector('input[type="checkbox"]');
+      if (checkbox) checkbox.checked = false;
+      account.moveItemByDate(id, result.due_date);
+    }
+  },
+
+  moveItemByDate: (id, newDueDate) => {
+    const row = document.getElementById(id);
+    const dateCell = row?.querySelector('td.date');
+    const dueDate = new Date(newDueDate);
+    if (!dateCell || Number.isNaN(dueDate.getTime())) return;
+
+    dateCell.textContent =
+      `${dueDate.getMonth() + 1}/${dueDate.getDate()}/${String(dueDate.getFullYear()).slice(-2)}`;
+    dateCell.dataset.timestamp = dueDate.toISOString();
+
+    // Only move the row if the table is currently sorted by due date
+    const dueDateHeader = document.querySelector('#checkouts-table thead th[data-default-sort]');
+    const tbody = row.closest('tbody');
+    if (!tbody || !dueDateHeader ||
+        (!dueDateHeader.classList.contains('ascending') &&
+         !dueDateHeader.classList.contains('descending'))) {
+      return;
+    }
+
+    const ascending = dueDateHeader.classList.contains('ascending');
+    const rows = Array.from(tbody.querySelectorAll('tr'));
+    rows.sort((a, b) => {
+      const aDate = a.querySelector('td.date')?.dataset.timestamp;
+      const bDate = b.querySelector('td.date')?.dataset.timestamp;
+      if (!aDate) return bDate ? 1 : 0;
+      if (!bDate) return -1;
+      return ascending ? aDate.localeCompare(bDate) : bDate.localeCompare(aDate);
+    });
+    rows.forEach((tableRow) => tbody.appendChild(tableRow));
+  },
+
+  setFlash: (type, message) => {
+    const flashes = document.querySelector('#main-flashes');
+    if (!flashes) {
+      account.logError(`Couldn't display notification: ${message}`);
+      return;
+    }
+
+    const allowedTypes = ['alert-success', 'alert-warning', 'alert-danger'];
+    const alert = document.createElement('div');
+    alert.className = `alert alert-dismissible ${allowedTypes.includes(type) ? type : 'alert-danger'}`;
+
+    const closeButton = document.createElement('button');
+    closeButton.type = 'button';
+    closeButton.className = 'btn-close';
+    closeButton.setAttribute('data-bs-dismiss', 'alert');
+    closeButton.setAttribute('aria-label', 'Close');
+    alert.append(closeButton, document.createTextNode(String(message)));
+    flashes.replaceChildren(alert);
+  },
+
+  // Enable or disable the action buttons for the current open tab,
+  // based on whether any items are selected in that tab.
+  setActionButtonState: () => {
+    const activeTab = document.querySelector('.tab-pane.active');
+    if (!activeTab) return;
+
+    const activeTabId = activeTab.id;
+    const selectedCount = document.querySelectorAll(`#${activeTabId} tr.item input[type="checkbox"]:checked:not(.select-all)`).length;
+    const buttonsDisabled = selectedCount === 0;
+
+    if (activeTabId === 'checkouts') {
+      const renewButton = document.querySelector('#renew');
+      if (!renewButton) return;
+      renewButton.disabled = buttonsDisabled;
+      renewButton.setAttribute('aria-disabled', String(buttonsDisabled));
+      renewButton.textContent = account.buttonText('Renew', buttonsDisabled, selectedCount);
+    } else if (activeTabId === 'pending-requests') {
+      const cancelButton = document.querySelector('#cancel');
+      if (!cancelButton) return;
+      cancelButton.disabled = buttonsDisabled;
+      cancelButton.setAttribute('aria-disabled', String(buttonsDisabled));
+      cancelButton.textContent = account.buttonText('Cancel', buttonsDisabled, selectedCount);
+    }
+  },
+
+  /**
+   * Create labels for action buttons based on state.
+   * @param {string} action - The action name (e.g., 'Renew', 'Cancel').
+   * @param {boolean} disabled - Whether the button is disabled.
+   * @param {number} selectedCount - Number of selected items in the table.
+   */
+  buttonText: (action, disabled, selectedCount) => {
+    return disabled ? action : `${action} ${selectedCount} item${selectedCount > 1 ? 's' : ''}`;
+  },
+
+  // Helper function: select-all checkbox for the active tab
+  toggleAllCheckboxes: (event) => {
+    const checked = event.target.checked;
+    const activeTabId = document.querySelector('.tab-pane.active').getAttribute('id');
+    const checkboxes = document.querySelectorAll(`#${activeTabId} tr.item input[type="checkbox"]`);
+    checkboxes.forEach((checkbox) => {
+      checkbox.checked = checked;
+    });
+    account.setActionButtonState();
+  },
+
+  logError: (message) => {
+    console.error(`MyAccount error: ${message}`);
+  }
+}

@@ -1,0 +1,192 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const test = require('node:test');
+const vm = require('node:vm');
+
+const source = fs.readFileSync(
+  path.join(__dirname, '../../app/assets/javascripts/my_account/account.js'),
+  'utf8'
+);
+
+function setup() {
+  const requests = [];
+  const nodes = {};
+  const cancelButton = {
+    disabled: false,
+    attributes: {},
+    textContent: '',
+    setAttribute(name, value) { this.attributes[name] = value; }
+  };
+  const containers = ['available-requests', 'pending-requests'];
+  containers.forEach((id) => {
+    nodes[id] = {
+      innerHTML: '',
+      dispatchEvent: (event) => {
+        assert.equal(event.type, 'myaccount:table-loaded');
+        assert.equal(event.bubbles, true);
+      }
+    };
+  });
+  const document = {
+    addEventListener: () => {},
+    querySelector: (selector) => {
+      if (selector === 'meta[name="csrf-token"]') return { content: 'token' };
+      if (selector === '.tab-pane.active') return { id: 'pending-requests' };
+      if (selector === '#cancel') return cancelButton;
+      if (selector === '#availableTab' || selector === '#pendingTab') {
+        const node = { textContent: '' };
+        nodes[selector.slice(1)] = node;
+        return node;
+      }
+      throw new Error(`Unexpected selector: ${selector}`);
+    },
+    querySelectorAll: (selector) => {
+      assert.equal(selector, '#pending-requests tr.item input[type="checkbox"]:checked:not(.select-all)');
+      return [];
+    },
+    getElementById: (id) => nodes[id],
+    createElement: (tagName) => ({
+      tagName,
+      className: '',
+      textContent: '',
+      href: '',
+      children: [],
+      replaceChildren(...children) { this.children = children; }
+    })
+  };
+  const context = {
+    document,
+    Event: class Event {
+      constructor(type, options) {
+        this.type = type;
+        this.bubbles = options.bubbles;
+      }
+    },
+    URL,
+    fetch: async (url, options) => {
+      const body = options.body ? JSON.parse(options.body) : null;
+      requests.push({ url, body });
+
+      if (url === '/myaccount/ajax_service_point') {
+        assert.ok(nodes['folio-request'], 'request row should be rendered before lookup');
+        return jsonResponse({
+          service_point: {
+            discoveryDisplayName: 'Staff Use Only',
+            name: 'Olin Service Point'
+          }
+        });
+      }
+      if (url === '/myaccount/ajax_catalog_link_and_source') {
+        return jsonResponse({
+          link: 'https://catalog.library.cornell.edu/catalog/123',
+          source: 'ill'
+        });
+      }
+
+      const key = url.endsWith('available') ? 'available_requests' : 'pending_requests';
+      return jsonResponse({
+        record: `<table id="${key}"></table>`,
+        locals: { [key]: body.requests }
+      });
+    }
+  };
+
+  vm.runInNewContext(source, context, { filename: 'account.js' });
+
+  const account = vm.runInContext('account', context);
+  account.logError = (message) => { throw new Error(message); };
+  return { account, nodes, requests, cancelButton };
+}
+
+function jsonResponse(data) {
+  return { ok: true, json: async () => data };
+}
+
+test('combines ILLiad, FOLIO, and BorrowDirect requests into rendered tables', async () => {
+  const { account, nodes, requests, cancelButton } = setup();
+  const location = { textContent: '' };
+  nodes['folio-request'] = {
+    querySelector: () => location
+  };
+
+  await account.showRequests(
+    [
+      {
+        requestId: 'folio-request',
+        item: { title: 'FOLIO pending' },
+        requestDate: '2024-01-01',
+        status: 'Open - In transit',
+        pickupLocationId: 'location-1'
+      },
+      {
+        requestId: 'folio-available',
+        item: { title: 'FOLIO available' },
+        requestDate: '2024-01-02',
+        status: 'Open - Awaiting pickup'
+      }
+    ],
+    {
+      available: [{ tl: 'ILL available' }],
+      pending: [
+        { tl: 'ILL pending' },
+        { TransactionStatus: 'Checked out in FOLIO', tl: 'Duplicate ILL' }
+      ]
+    },
+    [
+      { iid: 'bd-pending', tl: 'BD pending', status: 'ENTERED', lo: '*Olin' },
+      { iid: 'bd-available', tl: 'BD available', status: 'REQ_CHECKED_IN' },
+      { iid: 'bd-duplicate', tl: 'FOLIO pending', status: 'ENTERED' },
+      { iid: 'bd-on-loan', tl: 'BD loan', status: 'ON_LOAN' },
+      { iid: 'bd-end', tl: 'BD end', status: 'REQ_END_OF_ROTA' }
+    ]
+  );
+  await new Promise(setImmediate);
+
+  const available = requests.find(({ url }) => url.endsWith('available')).body.requests;
+  const pending = requests.find(({ url }) => url.endsWith('pending')).body.requests;
+  assert.deepEqual(available.map((request) => request.tl), [
+    'ILL available',
+    'FOLIO available',
+    'BD available'
+  ]);
+  assert.deepEqual(pending.map((request) => request.tl), [
+    'ILL pending',
+    'FOLIO pending',
+    'BD pending'
+  ]);
+  assert.equal(pending[2].lo, 'Olin');
+  assert.equal(nodes['availableTab'].textContent, 'Ready for pickup (3)');
+  assert.equal(nodes['pendingTab'].textContent, 'Pending requests (3)');
+  assert.equal(cancelButton.disabled, true);
+  assert.equal(cancelButton.attributes['aria-disabled'], 'true');
+  assert.equal(cancelButton.textContent, 'Cancel');
+  assert.equal(location.textContent, 'Olin');
+});
+
+test('adds safe catalog links and source badges to checkout rows', async () => {
+  const { account, nodes } = setup();
+  const title = {
+    textContent: 'A Book',
+    children: [],
+    replaceChildren(...children) { this.children = children; }
+  };
+  const badgeContainer = {
+    children: [],
+    replaceChildren(...children) { this.children = children; }
+  };
+  nodes['item-1'] = {
+    querySelector: (selector) => selector === '.title' ? title : badgeContainer
+  };
+
+  await account.addCatalogLinkAndSource({
+    item: { instanceId: 'instance-1', itemId: 'item-1' }
+  });
+
+  assert.equal(title.children[0].tagName, 'a');
+  assert.equal(title.children[0].href, 'https://catalog.library.cornell.edu/catalog/123');
+  assert.equal(title.children[0].textContent, 'A Book');
+  assert.equal(badgeContainer.children[0].textContent, 'Interlibrary Loan');
+  assert.equal(badgeContainer.children[0].className, 'badge bg-primary');
+  assert.equal(account.safeCatalogUrl('https://example.com/catalog/123'), null);
+});
