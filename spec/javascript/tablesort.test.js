@@ -17,6 +17,10 @@ function setup(rows = [
   const announcement = { textContent: '' };
   const document = {
     addEventListener: (type, listener) => { listeners[type] = listener; },
+    querySelectorAll: (selector) => {
+      assert.equal(selector, 'table.tablesort th[data-default-sort]');
+      return [];
+    },
     querySelector: (selector) => {
       assert.equal(selector, '#sort-announcement');
       return announcement;
@@ -53,6 +57,7 @@ function setup(rows = [
       attributes: {},
       classList: {
         contains: (name) => classes.has(name),
+        add: (name) => classes.add(name),
         toggle: (name, force) => force ? classes.add(name) : classes.delete(name),
         remove: (...names) => names.forEach((name) => classes.delete(name))
       },
@@ -97,6 +102,31 @@ test('sorts a dynamically added table by the clicked header column', () => {
   dispatch('click', child);
   assert.deepEqual(rows.map((row) => row.children[1].textContent), ['10', '2']);
   assert.equal(count.attributes['aria-sort'], 'descending');
+});
+
+test('initializes an AJAX-loaded table and reverses its default sort on click', () => {
+  const { rows, headers, dispatch, announcement } = setup();
+  const count = headers[1];
+  const container = {
+    querySelectorAll: (selector) => {
+      assert.equal(selector, 'table.tablesort th[data-default-sort]');
+      return [count];
+    }
+  };
+
+  dispatch('myaccount:table-loaded', container);
+  assert.deepEqual(rows.map((row) => row.children[1].textContent), ['2', '10']);
+  assert.equal(count.attributes['aria-sort'], 'ascending');
+  assert.equal(count.classList.contains('ascending'), true);
+  assert.equal(announcement.textContent, '');
+
+  dispatch('click', { closest: () => count });
+  assert.deepEqual(rows.map((row) => row.children[1].textContent), ['10', '2']);
+  assert.equal(count.attributes['aria-sort'], 'descending');
+  assert.equal(count.classList.contains('descending'), true);
+  assert.equal(count.classList.contains('ascending'), false);
+
+  dispatch('myaccount:table-loaded', { querySelectorAll: () => [] });
 });
 
 test('sorts normalized dates chronologically and keeps missing dates last', () => {

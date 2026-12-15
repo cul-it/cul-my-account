@@ -95,4 +95,15 @@ document.addEventListener('DOMContentLoaded', () => {
     // Append rows back to the table
     rows.forEach((row) => tbody.appendChild(row));
   };
+
+  const initializeTables = (container) => {
+    container.querySelectorAll('table.tablesort th[data-default-sort]').forEach((header) => {
+      sortTable(header.closest('table'), header.cellIndex, true);
+      header.classList.add('ascending');
+      header.setAttribute('aria-sort', 'ascending');
+    });
+  };
+
+  document.addEventListener('myaccount:table-loaded', (event) => initializeTables(event.target));
+  initializeTables(document);
 });

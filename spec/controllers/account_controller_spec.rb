@@ -8,6 +8,7 @@ RSpec.describe MyAccount::AccountController, type: :controller do
     routes.draw do
       get :intro, to: "my_account/account#intro"
       get :index, to: "my_account/account#index"
+      match '/', to: "my_account/account#index", via: [:get, :post], as: :my_account
       post :ajax_renew, to: "my_account/account#ajax_renew"
       post :ajax_cancel, to: "my_account/account#ajax_cancel"
       post :get_user_record, to: "my_account/account#get_user_record"
@@ -354,6 +355,26 @@ RSpec.describe MyAccount::AccountController, type: :controller do
       dates = Nokogiri::HTML.fragment(JSON.parse(response.body)['record']).css('tbody tr td.date')
       expect(dates.map { |date| date['data-timestamp'] }).to eq(['2024-02-01', '2023-10-01', nil])
       expect(dates.map { |date| date.text.strip }).to eq(['2/1/24', '10/1/23', ''])
+    end
+  end
+
+  describe 'initial table sort' do
+    it 'marks the requested default column on each rendered table' do
+      allow(controller).to receive(:render_to_string).and_call_original
+      examples = [
+        [:ajax_checkouts, { checkouts: [{ dueDate: '2024-02-01', item: { itemId: '1', title: 'Book' } }] }, 'Due date'],
+        [:ajax_illiad_available, { requests: { '1' => { iid: '1', tl: 'Book' } } }, 'Title'],
+        [:ajax_illiad_pending, { requests: { '1' => { iid: '1', requestDate: '2024-02-01' } } }, 'Date requested'],
+        [:ajax_fines, { fines: { '1' => { accrualDate: '2024-02-01', chargeAmount: { amount: '5' } } } }, 'Incurred on']
+      ]
+
+      examples.each do |action, params, title|
+        post action, params: params
+        fragment = Nokogiri::HTML.fragment(JSON.parse(response.body)['record'])
+        headers = fragment.css('table.tablesort th[data-default-sort]')
+        expect(headers.length).to eq(1)
+        expect(headers.first.text.strip).to eq(title)
+      end
     end
   end
 
