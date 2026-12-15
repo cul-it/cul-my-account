@@ -1,3 +1,9 @@
 = MyAccount
 
 This project rocks and uses MIT-LICENSE.
+
+== JavaScript tests
+
+Run the Node.js tests with:
+
+  node --test spec/javascript/*.test.js

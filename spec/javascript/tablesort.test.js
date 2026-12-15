@@ -1,0 +1,119 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const test = require('node:test');
+const vm = require('node:vm');
+
+const source = fs.readFileSync(
+  path.join(__dirname, '../../app/assets/javascripts/my_account/tablesort.js'),
+  'utf8'
+);
+
+function setup() {
+  const listeners = {};
+  const announcement = { textContent: '' };
+  const document = {
+    addEventListener: (type, listener) => { listeners[type] = listener; },
+    querySelector: (selector) => {
+      assert.equal(selector, '#sort-announcement');
+      return announcement;
+    }
+  };
+  vm.runInNewContext(source, { document }, { filename: 'tablesort.js' });
+  listeners.DOMContentLoaded();
+
+  const rows = [
+    { children: [cell('A'), cell('10')] },
+    { children: [cell('B'), cell('2')] }
+  ];
+  const tbody = {
+    querySelectorAll: (selector) => {
+      assert.equal(selector, 'tr');
+      return rows.slice();
+    },
+    appendChild: (row) => {
+      rows.splice(rows.indexOf(row), 1);
+      rows.push(row);
+    }
+  };
+  const table = {
+    querySelector: (selector) => {
+      assert.equal(selector, 'tbody');
+      return tbody;
+    }
+  };
+  const headers = [header('Name', 0), header('Count', 1)];
+  headers.forEach((element) => { element.parentNode = { children: headers }; });
+
+  function header(text, cellIndex, nonsort = false) {
+    const classes = new Set();
+    return {
+      textContent: text,
+      cellIndex,
+      attributes: {},
+      classList: {
+        contains: (name) => classes.has(name),
+        toggle: (name, force) => force ? classes.add(name) : classes.delete(name),
+        remove: (...names) => names.forEach((name) => classes.delete(name))
+      },
+      closest: (selector) => {
+        assert.equal(selector, 'table');
+        return table;
+      },
+      hasAttribute: (name) => name === 'data-nonsort' && nonsort,
+      setAttribute: function (name, value) { this.attributes[name] = value; }
+    };
+  }
+
+  function dispatch(type, target, key) {
+    let prevented = false;
+    listeners[type]({
+      type, target, key,
+      preventDefault: () => { prevented = true; }
+    });
+    return prevented;
+  }
+
+  return { rows, headers, header, dispatch, announcement };
+}
+
+function cell(textContent) {
+  return { textContent, getAttribute: () => null };
+}
+
+test('sorts a dynamically added table by the clicked header column', () => {
+  const { rows, headers, dispatch, announcement } = setup();
+  const count = headers[1];
+  const child = { closest: (selector) => {
+    assert.equal(selector, 'table.tablesort th');
+    return count;
+  } };
+
+  dispatch('click', child);
+  assert.deepEqual(rows.map((row) => row.children[1].textContent), ['2', '10']);
+  assert.equal(count.attributes['aria-sort'], 'ascending');
+  assert.equal(announcement.textContent, 'Count sorted in ascending order');
+
+  dispatch('click', child);
+  assert.deepEqual(rows.map((row) => row.children[1].textContent), ['10', '2']);
+  assert.equal(count.attributes['aria-sort'], 'descending');
+});
+
+test('supports Enter and Space but ignores other keys and nonsortable headers', () => {
+  const { rows, headers, header, dispatch } = setup();
+  const count = headers[1];
+  const target = { closest: () => count };
+
+  assert.equal(dispatch('keydown', target, 'x'), false);
+  assert.deepEqual(rows.map((row) => row.children[1].textContent), ['10', '2']);
+  assert.equal(dispatch('keydown', target, 'Enter'), false);
+  assert.deepEqual(rows.map((row) => row.children[1].textContent), ['2', '10']);
+  assert.equal(dispatch('keydown', target, ' '), true);
+  assert.deepEqual(rows.map((row) => row.children[1].textContent), ['10', '2']);
+
+  const nonsortable = header('Select', 0, true);
+  dispatch('click', { closest: () => nonsortable });
+  assert.equal(nonsortable.attributes['aria-sort'], undefined);
+  assert.equal(dispatch('keydown', { closest: () => null }, ' '), false);
+  assert.equal(dispatch('keydown', {}, ' '), false);
+});
