@@ -12,6 +12,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 - When an item is renewed, uncheck the item checkbox in the list; also, show the failed/succeeded message
 in color to distinguish it from the other text.
 - Improved table sorting for numeric values
+- Improved handling of button and checkbox state
+- Improved error handling and fallbacks for problems with data sources
 - Replaced CoffeeScript files with native JavaScript (DACCESS-996)
 
 ### Security
