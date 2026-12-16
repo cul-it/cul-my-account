@@ -11,13 +11,10 @@ mount MyAccount::Engine => '/myaccount', :as => 'my_account'
 ```
 2. In the root-level `.env` file, add these key-value pairs:
 ```
-MY_ACCOUNT_ILSAPI_URL=<ilsapi script URL>
 OKAPI_URL=<URL of a FOLIO *Okapi* interface
 OKAPI_TENANT=<Okapi tenant ID>
 OKAPI_USER=<FOLIO username for requests API access>
 OKAPI_PW=<password for FOLIO user>
-BORROW_DIRECT_PROD_API_KEY=<API key for BorrowDirect web services>
-BORROW_DIRECT_TIMEOUT=<BorrowDirect timeout in seconds>
 ```
 
 Note that the BorrowDirect and Okapi ENV keys are also used by the Requests engine.
@@ -31,7 +28,7 @@ The system can be put into read-only mode by adding the ENV key: `MY_ACCOUNT_REA
 
 ## Important files
 Most of the MA functionality is implemented within a handful of files. Important files include:
-- `/app/assets/javascripts/my_account/account.js.coffee`: controls the main flow of the app, somewhat replacing the usual role of a Rails controller
+- `/app/assets/javascripts/my_account/account.js`: controls the main client-side flow of the app, somewhat replacing the usual role of a Rails controller
 - `/app/controllers/my_account/account_controller.rb`: this contains methods for querying FOLIO and other data sources via AJAX requests
 - `/app/helpers/my_account/my_account_helper.rb`: contains functions for properly displaying titles and item statuses
 - `/app/models`: There are three model files — `account.rb`, `charged_item.rb`, and `voyager.rb` — that are not currently used (but may be in future to better organize the code).
@@ -115,22 +112,17 @@ BorrowDirect _requests_ are brought in separately via the BD API (within `my_acc
 By default, MA uses SAML authentication to authenticate a user and retrieve a netid (see the `authenticate_user` and `user` methods in `my_account_controller.rb`). Since SAML is a little tricky to get up and running on an individual development machine, there is a workaround. If Blacklight/Rails is running in `development` mode, a special key can be added to the Blacklight `.env` file: `DEBUG_USER=<netid>`. (This has no effect if Rails is running in `production` mode, to prevent bad things from happening. This value can also be used to debug the Requests engine.) In that case, SAML authentication is bypassed and MA loads with the account information for the specified netid.
 
 ## Main event loop
-The primary path/method in `my_account_controller` is `index`: this is the default content that is loaded when a user logs in. (The `/myaccount/login` path and `intro` method are used to display a “landing page” for the user, with general information about MA and a login button.) However, most of the action takes place not here, but in the `account.js.coffee` file.
+The primary path/method in `my_account_controller` is `index`: this is the default content that is loaded when a user logs in. (The `/myaccount/login` path and `intro` method are used to display a “landing page” for the user, with general information about MA and a login button.) However, most of the action takes place not here, but in `account.js`.
 
-The CoffeeScript file sets a document.ready action that initiates the following sequence once the initial page load is complete:
-
-1. The user's netid is recovered from an embedded data tag on the page
-2. AJAX is used to call the `get_folio_data` method in the account controller, which retrieves the patron's FOLIO account information (not his/her user record, but details about checkouts, requests, and fines). If the call is completed successfully, the data returned is used to populate the Checkouts and Fines tabs of the page (see 'AJAX loop' below).
-3. At the same time as (2), a second AJAX call queries `get_illiad_data` to retrieve ILLiad account information.
-4. When both of the AJAX calls in (2) and (3) are complete, the request-related data from both sources is combined and used to populate the Available requests and Pending requests tabs.
-5. Links to catalog records are added to checked-out items.
+The JavaScript listens for `DOMContentLoaded` and starts lookups for the patron's FOLIO account, ILLiad requests, BorrowDirect requests, and FOLIO user record. The FOLIO account response populates the Checkouts and Fines tabs. Once FOLIO, ILLiad, and BorrowDirect account data is available, the request data is combined to populate the Available requests and Pending requests tabs. Service point names and catalog/source details are filled in as their lookups complete.
 
 A similar AJAX strategy is used to handle the renew and cancel user actions.
+Each tab's select-all checkbox reflects its selectable rows, including after renewals and cancellations.
 
 ## AJAX loop
 There are several ways of handling AJAX in Rails, so a description of how things are implemented here may be useful.
 
-As stated above, all UI-related actions are initiated by AJAX calls from the CoffeeScript file -- either automatically when the page is loaded, or when the user clicks the renew or cancel button. Either way, when an action begins, the Javascript and Ruby/Rails controller work together as follows:
+As stated above, all UI-related actions are initiated by AJAX calls from the JavaScript file -- either automatically when the page is loaded, or when the user clicks the renew or cancel button. Either way, when an action begins, the Javascript and Ruby/Rails controller work together as follows:
 
 1. An AJAX call is made to a route defined as a normal Rails route in `routes.rb`. The route maps to a method defined in `account_controller.rb`. Most (but not all) of the methods used for this purpose are prefixed in the controller with `ajax_`, e.g., `ajax_renew`, to make them easy to spot.
 2. The controller method uses the `CUL::FOLIO::Edge` gem to talk to FOLIO and retrieve or set the necessary data. It then returns a JSON response to the Javascript side.
