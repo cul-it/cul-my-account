@@ -30,14 +30,13 @@ const account = {
       const checkbox = event.target;
       if (checkbox.type !== 'checkbox') return;
 
+      const tab = checkbox.closest('.tab-pane');
       if (checkbox.classList.contains('select-all')) {
-        const tab = checkbox.closest('.tab-pane');
-        tab?.querySelectorAll('tr.item input[type="checkbox"]').forEach((itemCheckbox) => {
-          itemCheckbox.checked = checkbox.checked;
-        });
+        account.toggleAllCheckboxes(event);
+      } else if (tab) {
+        account.updateSelectAllCheckbox(tab.id);
+        account.setActionButtonState(tab.id);
       }
-
-      account.setActionButtonState();
     });
 
     // Handle clicks on the cancel and renew buttons
@@ -528,7 +527,7 @@ const account = {
     if (account.actionsInProgress.checkouts) return;
     const itemIds = Array.from(
       document.querySelectorAll(
-        '#checkouts tr.item input[type="checkbox"]:checked:not(.select-all)'
+        '#checkouts tr.item input[type="checkbox"]:checked:not(:disabled):not(.select-all)'
       )
     ).map((checkbox) => checkbox.id).filter(Boolean);
 
@@ -573,7 +572,7 @@ const account = {
     if (account.actionsInProgress['pending-requests']) return;
     const selectedRequestIds = Array.from(
       document.querySelectorAll(
-        '#pending-requests tr.item input[type="checkbox"]:checked:not(.select-all)'
+        '#pending-requests tr.item input[type="checkbox"]:checked:not(:disabled):not(.select-all)'
       )
     ).map((checkbox) => checkbox.id).filter(Boolean);
     const requestIds = [...new Set(selectedRequestIds)];
@@ -651,6 +650,7 @@ const account = {
     });
 
     const remaining = document.querySelectorAll('#pending-requests tr.item').length;
+    account.updateSelectAllCheckbox('pending-requests');
     const pendingTab = document.querySelector('#pendingTab');
     if (pendingTab) pendingTab.textContent = `Pending requests (${remaining})`;
 
@@ -721,7 +721,10 @@ const account = {
 
     if (succeeded) {
       const checkbox = row.querySelector('input[type="checkbox"]');
-      if (checkbox) checkbox.checked = false;
+      if (checkbox) {
+        checkbox.checked = false;
+        account.updateSelectAllCheckbox('checkouts');
+      }
       account.moveItemByDate(id, result.due_date);
     }
   },
@@ -798,7 +801,7 @@ const account = {
   setActionButtonState: (tabId) => {
     const activeTabId = tabId || document.querySelector('.tab-pane.active')?.id;
     if (!activeTabId) return;
-    const selectedCount = document.querySelectorAll(`#${activeTabId} tr.item input[type="checkbox"]:checked:not(.select-all)`).length;
+    const selectedCount = document.querySelectorAll(`#${activeTabId} tr.item input[type="checkbox"]:checked:not(:disabled):not(.select-all)`).length;
     const buttonsDisabled = selectedCount === 0 || account.actionsInProgress[activeTabId];
 
     if (activeTabId === 'checkouts') {
@@ -828,20 +831,35 @@ const account = {
     return disabled ? action : `${action} ${selectedCount} item${selectedCount > 1 ? 's' : ''}`;
   },
 
-  // Helper function: select-all checkbox for the active tab
   /**
-   * Set all row checkboxes in the active tab to match the select-all checkbox.
+   * Synchronize a tab's select-all checkbox with its selectable rows.
+   *
+   * @param {string} tabId - ID of the tab containing the checkboxes.
+   */
+  updateSelectAllCheckbox: (tabId) => {
+    const tab = document.getElementById(tabId);
+    const selectAll = tab?.querySelector('input.select-all');
+    if (!selectAll) return;
+
+    const checkboxes = Array.from(tab.querySelectorAll('tr.item input[type="checkbox"]:not(:disabled)'));
+    const selectedCount = checkboxes.filter((checkbox) => checkbox.checked).length;
+    selectAll.checked = checkboxes.length > 0 && selectedCount === checkboxes.length;
+    selectAll.indeterminate = selectedCount > 0 && selectedCount < checkboxes.length;
+  },
+
+  /**
+   * Set selectable row checkboxes in the select-all checkbox's tab to match it.
    *
    * @param {Event} event - Change event from the select-all checkbox.
    */
   toggleAllCheckboxes: (event) => {
-    const checked = event.target.checked;
-    const activeTabId = document.querySelector('.tab-pane.active').getAttribute('id');
-    const checkboxes = document.querySelectorAll(`#${activeTabId} tr.item input[type="checkbox"]`);
-    checkboxes.forEach((checkbox) => {
-      checkbox.checked = checked;
+    const tab = event.target.closest('.tab-pane');
+    if (!tab) return;
+    tab.querySelectorAll('tr.item input[type="checkbox"]:not(:disabled)').forEach((checkbox) => {
+      checkbox.checked = event.target.checked;
     });
-    account.setActionButtonState();
+    account.updateSelectAllCheckbox(tab.id);
+    account.setActionButtonState(tab.id);
   },
 
   /**

@@ -11,11 +11,12 @@ const source = fs.readFileSync(
 
 function setup(selectedIds, cancelResult) {
   const rows = [];
-  const checkboxes = [];
+  const selectAll = { checked: true, indeterminate: false };
   const pendingTab = { textContent: '' };
   const pendingPanel = {
     children: [],
-    querySelector: () => null,
+    querySelector: (selector) => selector === 'input.select-all' ? selectAll : null,
+    querySelectorAll: () => rows.map((row) => row.checkbox).filter((checkbox) => !checkbox.disabled),
     replaceChildren(...children) { this.children = children; }
   };
   const flash = {
@@ -33,9 +34,9 @@ function setup(selectedIds, cancelResult) {
 
   selectedIds.forEach((id) => {
     const checkbox = { id, checked: true };
-    checkboxes.push(checkbox);
     rows.push({
       id,
+      checkbox,
       removed: false,
       remove() {
         this.removed = true;
@@ -58,8 +59,8 @@ function setup(selectedIds, cancelResult) {
       throw new Error(`Unexpected selector: ${selector}`);
     },
     querySelectorAll: (selector) => {
-      if (selector === '#pending-requests tr.item input[type="checkbox"]:checked:not(.select-all)') {
-        return checkboxes;
+      if (selector === '#pending-requests tr.item input[type="checkbox"]:checked:not(:disabled):not(.select-all)') {
+        return rows.map((row) => row.checkbox).filter((checkbox) => checkbox.checked && !checkbox.disabled);
       }
       if (selector === '#pending-requests tr.item') return rows;
       if (selector === '#pending-requests #request-loading-spinner') return spinners;
@@ -95,7 +96,7 @@ function setup(selectedIds, cancelResult) {
   const setActionButtonState = account.setActionButtonState;
   account.setActionButtonState = () => {};
   account.logError = (message) => { throw new Error(message); };
-  return { account, cancelButton, flash, pendingPanel, pendingTab, requests, rows, spinners, setActionButtonState };
+  return { account, cancelButton, flash, pendingPanel, pendingTab, requests, rows, selectAll, spinners, setActionButtonState };
 }
 
 function jsonResponse(data) {
@@ -176,9 +177,20 @@ test('prevents a second cancellation and restores the button after failure', asy
 test('preserves the incomplete-results warning when the last visible request is cancelled', async () => {
   const { account, pendingPanel } = setup(['request-1'], () => ({ code: 204 }));
   const warning = { textContent: 'Some requests could not be loaded' };
-  pendingPanel.querySelector = () => warning;
+  const querySelector = pendingPanel.querySelector;
+  pendingPanel.querySelector = (selector) => selector === '.alert-warning' ? warning : querySelector(selector);
 
   await account.cancelItems();
 
   assert.equal(pendingPanel.children[0], warning);
+});
+
+test('updates select-all when a cancellation leaves unselected requests', async () => {
+  const { account, rows, selectAll } = setup(['request-1', 'request-2'], () => ({ code: 204 }));
+  rows[1].checkbox.checked = false;
+
+  await account.cancelRequest('request-1');
+
+  assert.equal(selectAll.checked, false);
+  assert.equal(selectAll.indeterminate, false);
 });

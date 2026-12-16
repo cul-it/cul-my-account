@@ -14,6 +14,7 @@ function setup(selectedIds) {
   const statuses = [];
   const spinners = [];
   const flash = { children: [], replaceChildren(...children) { this.children = children; } };
+  const selectAll = { checked: true, indeterminate: false };
   const selectedCheckboxes = selectedIds.map((id) => {
     const checkbox = { id, checked: true };
     const status = {
@@ -43,6 +44,10 @@ function setup(selectedIds) {
     }
   };
   spinners.push(spinner);
+  const checkoutsPanel = {
+    querySelector: () => selectAll,
+    querySelectorAll: () => selectedCheckboxes.filter((checkbox) => !checkbox.disabled)
+  };
 
   const document = {
     addEventListener: () => {},
@@ -55,8 +60,8 @@ function setup(selectedIds) {
       throw new Error(`Unexpected selector: ${selector}`);
     },
     querySelectorAll: (selector) => {
-      if (selector === '#checkouts tr.item input[type="checkbox"]:checked:not(.select-all)') {
-        return selectedCheckboxes;
+      if (selector === '#checkouts tr.item input[type="checkbox"]:checked:not(:disabled):not(.select-all)') {
+        return selectedCheckboxes.filter((checkbox) => checkbox.checked && !checkbox.disabled);
       }
       if (selector === '#checkouts td.status') {
         return Array.from(rows.values(), (row) => row.querySelector('td.status'));
@@ -64,7 +69,7 @@ function setup(selectedIds) {
       if (selector === '#checkouts #request-loading-spinner') return spinners;
       throw new Error(`Unexpected selector: ${selector}`);
     },
-    getElementById: (id) => rows.get(id),
+    getElementById: (id) => id === 'checkouts' ? checkoutsPanel : rows.get(id),
     createElement: (tagName) => ({
       tagName,
       className: '',
@@ -96,7 +101,7 @@ function setup(selectedIds) {
   const setActionButtonState = account.setActionButtonState;
   account.setActionButtonState = () => {};
   account.logError = (message) => { throw new Error(message); };
-  return { account, flash, rows, statuses, document, setActionButtonState };
+  return { account, flash, rows, statuses, document, selectAll, setActionButtonState };
 }
 
 function jsonResponse(data) {
@@ -104,12 +109,14 @@ function jsonResponse(data) {
 }
 
 test('renews selected checkouts, reports partial failure, and updates row statuses', async () => {
-  const { account, flash, rows, statuses } = setup(['item-1', 'item-2']);
+  const { account, flash, rows, statuses, selectAll } = setup(['item-1', 'item-2']);
 
   await account.renewItems();
 
   assert.equal(rows.get('item-1').querySelector('input[type="checkbox"]').checked, false);
   assert.equal(rows.get('item-2').querySelector('input[type="checkbox"]').checked, true);
+  assert.equal(selectAll.checked, false);
+  assert.equal(selectAll.indeterminate, true);
   assert.deepEqual(statuses.map(({ id, child }) => [id, child.textContent, child.className]), [
     ['item-1', 'Renewed', 'text-success'],
     ['item-2', 'Renewal failed', 'text-danger']
@@ -144,4 +151,17 @@ test('prevents a second renewal and keeps the button disabled until the request 
   await renewal;
   assert.equal(button.disabled, false);
   assert.equal(button['aria-disabled'], 'false');
+});
+
+test('does not renew disabled rows and clears select-all after successful renewal', async () => {
+  const { account, flash, rows, selectAll } = setup(['item-1', 'item-2']);
+  rows.get('item-2').querySelector('input[type="checkbox"]').disabled = true;
+
+  await account.renewItems();
+
+  assert.equal(rows.get('item-1').querySelector('input[type="checkbox"]').checked, false);
+  assert.equal(rows.get('item-2').querySelector('input[type="checkbox"]').checked, true);
+  assert.equal(selectAll.checked, false);
+  assert.equal(selectAll.indeterminate, false);
+  assert.equal(flash.children[0].children[1].textContent, 'Renewal succeeded');
 });

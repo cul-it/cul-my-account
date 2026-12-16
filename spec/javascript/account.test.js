@@ -46,7 +46,7 @@ function setup() {
       throw new Error(`Unexpected selector: ${selector}`);
     },
     querySelectorAll: (selector) => {
-      assert.equal(selector, '#pending-requests tr.item input[type="checkbox"]:checked:not(.select-all)');
+      assert.equal(selector, '#pending-requests tr.item input[type="checkbox"]:checked:not(:disabled):not(.select-all)');
       return [];
     },
     getElementById: (id) => nodes[id],
@@ -102,7 +102,7 @@ function setup() {
   account.logError = (message) => { throw new Error(message); };
   nodes.checkouts = { textContent: '' };
   nodes.fines = { textContent: '' };
-  return { account, nodes, requests, cancelButton };
+  return { account, nodes, requests, cancelButton, document };
 }
 
 function jsonResponse(data) {
@@ -315,4 +315,60 @@ test('reports a request table rendering failure in the affected tab', async () =
   assert.match(nodes['available-requests'].textContent, /Couldn't display requests/);
   assert.equal(nodes['pending-requests'].innerHTML, '<p>Pending</p>');
   assert.ok(errors.some((message) => message.includes('HTTP 500')));
+});
+
+test('keeps select-all in sync with selectable rows and scopes changes to their tab', () => {
+  const { account, document } = setup();
+  const handlers = {};
+  document.addEventListener = (name, handler) => { handlers[name] = handler; };
+  const createTab = (id) => {
+    const tab = { id };
+    const selectAll = {
+      type: 'checkbox', checked: false, indeterminate: false,
+      classList: { contains: (name) => name === 'select-all' },
+      closest: () => tab
+    };
+    const rows = [false, false, true].map((disabled) => ({
+      type: 'checkbox', checked: false, disabled,
+      classList: { contains: () => false },
+      closest: () => tab
+    }));
+    tab.querySelector = () => selectAll;
+    tab.querySelectorAll = () => rows.filter((row) => !row.disabled);
+    return { tab, selectAll, rows };
+  };
+  const checkouts = createTab('checkouts');
+  const pending = createTab('pending-requests');
+  document.getElementById = (id) => ({ checkouts, 'pending-requests': pending })[id]?.tab;
+  const updatedTabs = [];
+  account.setActionButtonState = (id) => updatedTabs.push(id);
+  account.registerEventHandlers();
+
+  checkouts.selectAll.checked = true;
+  handlers.change({ target: checkouts.selectAll });
+  assert.deepEqual(checkouts.rows.map((row) => row.checked), [true, true, false]);
+  assert.equal(pending.rows[0].checked, false);
+  assert.equal(checkouts.selectAll.indeterminate, false);
+
+  checkouts.rows[0].checked = false;
+  handlers.change({ target: checkouts.rows[0] });
+  assert.equal(checkouts.selectAll.checked, false);
+  assert.equal(checkouts.selectAll.indeterminate, true);
+
+  checkouts.rows[0].checked = true;
+  handlers.change({ target: checkouts.rows[0] });
+  assert.equal(checkouts.selectAll.checked, true);
+  assert.equal(checkouts.selectAll.indeterminate, false);
+
+  checkouts.selectAll.checked = false;
+  handlers.change({ target: checkouts.selectAll });
+  assert.deepEqual(checkouts.rows.map((row) => row.checked), [false, false, false]);
+  assert.equal(checkouts.selectAll.indeterminate, false);
+  assert.deepEqual(updatedTabs, ['checkouts', 'checkouts', 'checkouts', 'checkouts']);
+
+  checkouts.rows.forEach((row) => { row.disabled = true; });
+  checkouts.selectAll.checked = true;
+  handlers.change({ target: checkouts.selectAll });
+  assert.equal(checkouts.selectAll.checked, false);
+  assert.equal(checkouts.selectAll.indeterminate, false);
 });
