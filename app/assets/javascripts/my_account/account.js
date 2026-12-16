@@ -1,3 +1,4 @@
+/** Initialize account behavior after the page DOM has been parsed. */
 document.addEventListener('DOMContentLoaded', () => {
   account.initialize();
 });
@@ -10,12 +11,18 @@ const account = {
   },
   userRecord: null,
 
+  /**
+   * Register account page handlers and start loading patron and account data.
+   */
   initialize: () => {
     account.registerEventHandlers();
     account.loadAccountData();
     account.loadUserRecord();
   },
 
+  /**
+   * Attach delegated handlers for dynamic checkboxes, action buttons, and tab changes.
+   */
   registerEventHandlers: () => {
     // Handle changes to checkboxes, including "select all" checkboxes
     document.addEventListener('change', (event) => {
@@ -54,6 +61,11 @@ const account = {
     document.addEventListener('shown.bs.tab', account.setActionButtonState);
   },
 
+  /**
+   * Load FOLIO, ILLiad, and BorrowDirect data, then render the combined request tables.
+   *
+   * @returns {Promise<void>}
+   */
   async loadAccountData() {
     const folioQuery = account.postQuery('/myaccount/get_folio_data').then((data) => {
       if (account.isSuccessfulApiResult(data)) {
@@ -103,6 +115,11 @@ const account = {
     }
   },
 
+  /**
+   * Fetch the patron's FOLIO record and use it to display his/her name.
+   *
+   * @returns {Promise<void>}
+   */
   async loadUserRecord() {
     try {
       const data = await account.postQuery('/myaccount/get_user_record');
@@ -120,7 +137,8 @@ const account = {
    * Send a POST request to the specified URL and return a promise for the JSON response.
    *
    * @param {string} url - The URL to send the POST request to.
-   * @returns {Promise<Object>} - The JSON response from the server.
+   * @param {Object} [body] - Optional JSON request body.
+   * @returns {Promise<Object|Array>} The parsed JSON response; rejects for non-2xx HTTP responses.
    */
   postQuery: async (url, body) => {
     const token = document.querySelector('meta[name="csrf-token"]').content;
@@ -147,11 +165,23 @@ const account = {
     return response.json();
   },
 
+  /**
+   * Determine whether a FOLIO API result contains a successful HTTP status code.
+   *
+   * @param {Object} result - API response containing a `code` property.
+   * @returns {boolean} Whether the code is in the 2xx range.
+   */
   isSuccessfulApiResult: (result) => {
     const code = Number(result?.code);
     return Number.isFinite(code) && code >= 200 && code < 300;
   },
 
+  /**
+   * Render checkouts returned by the Rails controller and add catalog/source metadata.
+   *
+   * @param {Object} accountData - FOLIO account response containing loans.
+   * @returns {Promise<void>}
+   */
   showCheckouts: async (accountData) => {
     try {
       const response = await fetch('/myaccount/ajax_checkouts', {
@@ -184,6 +214,12 @@ const account = {
     }
   },
 
+  /**
+   * Render the patron's fines and fees and update the tab label.
+   *
+   * @param {Object} accountData - FOLIO account response containing charges and totals.
+   * @returns {Promise<void>}
+   */
   showFines: async (accountData) => {
     try {
       const response = await fetch('/myaccount/ajax_fines', {
@@ -214,7 +250,12 @@ const account = {
 
   /**
    * Combine FOLIO, ILLiad, and BorrowDirect requests, render the available and
-   * pending request tables, then fill in FOLIO service-point names.
+   * pending request tables, then fill in FOLIO service point names.
+   *
+   * @param {Array<Object>} folioData - FOLIO records
+   * @param {Object|Array} illiadData - ILLiad response or error
+   * @param {Array<Object>} bdData - BorrowDirect request records
+   * @returns {Promise<void>}
    */
   showRequests: async (folioData, illiadData, bdData) => {
     try {
@@ -336,12 +377,25 @@ const account = {
     }
   },
 
+  /**
+   * Replace a tab's contents with server-rendered HTML and notify table listeners.
+   *
+   * @param {string} containerId - ID of the tab container to update.
+   * @param {string} html - Rendered table or empty-state markup.
+   */
   renderAccountTable: (containerId, html) => {
     const container = document.getElementById(containerId);
     container.innerHTML = html;
     container.dispatchEvent(new Event('myaccount:table-loaded', { bubbles: true }));
   },
 
+  /**
+   * Look up a FOLIO service point and populate the matching request's location cell with its display name.
+   *
+   * @param {string} id - FOLIO service-point ID.
+   * @param {string} requestId - ID of the rendered request row.
+   * @returns {Promise<void>}
+   */
   getServicePoint: async (id, requestId) => {
     try {
       const data = await account.postQuery('/myaccount/ajax_service_point', { sp_id: id });
@@ -365,6 +419,12 @@ const account = {
   // Given a checkout entry, call an ajax method to determine its instance bibid
   // and create a link to the catalog record, then add the link to the displayed title.
   // Also add a source badge (indicating a BD or ILL item) if appropriate.
+  /**
+   * Fetch a checkout's catalog link and source, then update its row.
+   *
+   * @param {Object} entry - Checkout record with item and instance IDs.
+   * @returns {Promise<void>}
+   */
   addCatalogLinkAndSource: async (entry) => {
     try {
       const data = await account.postQuery(
@@ -388,6 +448,12 @@ const account = {
     }
   },
 
+  /**
+   * Validate and normalize a catalog URL before it is added to the page.
+   *
+   * @param {?string} value - Candidate URL returned by the catalog lookup.
+   * @returns {?string} Safe catalog URL, or null when the URL is not allowed.
+   */
   safeCatalogUrl: (value) => {
     try {
       const url = new URL(value);
@@ -403,8 +469,13 @@ const account = {
     return null;
   },
 
-  // If the checkout originates from BorrowDirect or ILLiad, indicate that with a source badge
-  // in the entry. The source indicator has to be set during the instance lookup in account_controller.rb.
+  /**
+   * Add a source badge to a checkout row when its source is recognized (from BorrowDirect or ILLiad).
+   * The source indicator has to be set during the instance lookup in account_controller.rb.
+   *
+   * @param {string} id - Checkout item ID.
+   * @param {?string} source - Source code returned by the controller.
+   */
   addSourceBadge: (id, source) => {
     const labels = {
       bd: 'BorrowDirect',
@@ -422,6 +493,11 @@ const account = {
     badgeContainer.replaceChildren(badge);
   },
 
+  /**
+   * Renew all selected checkouts and report the batch result.
+   *
+   * @returns {Promise<void>}
+   */
   renewItems: async () => {
     const itemIds = Array.from(
       document.querySelectorAll(
@@ -462,6 +538,11 @@ const account = {
     }
   },
 
+  /**
+   * Cancel all selected FOLIO requests and update the request list.
+   *
+   * @returns {Promise<void>}
+   */
   cancelItems: async () => {
     const selectedRequestIds = Array.from(
       document.querySelectorAll(
@@ -500,6 +581,12 @@ const account = {
     }
   },
 
+  /**
+   * Cancel one FOLIO request and remove its row after a successful response.
+   *
+   * @param {string} id - FOLIO request ID.
+   * @returns {Promise<Object>} The cancellation API response.
+   */
   cancelRequest: async (id) => {
     let result;
     try {
@@ -524,7 +611,12 @@ const account = {
     return result;
   },
 
-  // Remove an entry from the pending requests table by its ID after a successful cancellation
+
+  /**
+   * Remove all matching rows and update the pending-request count or empty state after a successful cancellation.
+   *
+   * @param {string} id - FOLIO request ID to remove.
+   */
   removeEntry: (id) => {
     Array.from(document.querySelectorAll('#pending-requests tr.item')).forEach((row) => {
       if (row.id === id) row.remove();
@@ -545,6 +637,12 @@ const account = {
     }
   },
 
+  /**
+   * Renew one checkout, update its status, and reject if renewal fails.
+   *
+   * @param {string} id - FOLIO item ID.
+   * @returns {Promise<Object>} The renewal API response.
+   */
   renewItem: async (id) => {
     try {
       // N.B. This operation succeeds if the CUL::FOLIO::Edge gem returns a response correctly.
@@ -569,6 +667,12 @@ const account = {
     }
   },
 
+  /**
+   * Display a renewal result and, on success, uncheck and reposition the row.
+   *
+   * @param {string} id - FOLIO item ID.
+   * @param {Object} result - Renewal API result containing a status code and due date.
+   */
   updateItemStatus: (id, result) => {
     const row = document.getElementById(id);
     if (!row) return;
@@ -589,6 +693,13 @@ const account = {
     }
   },
 
+  /**
+   * Update a checkout's due date and reposition the renewed item in the table
+   * to preserve current due-date sort order.
+   *
+   * @param {string} id - FOLIO item ID.
+   * @param {?string} newDueDate - New due date returned by the renewal API.
+   */
   moveItemByDate: (id, newDueDate) => {
     const row = document.getElementById(id);
     const dateCell = row?.querySelector('td.date');
@@ -620,6 +731,12 @@ const account = {
     rows.forEach((tableRow) => tbody.appendChild(tableRow));
   },
 
+  /**
+   * Display a Bootstrap alert in the page's main flash-message container.
+   *
+   * @param {string} type - Bootstrap alert class to apply.
+   * @param {string} message - Plain-text message to display.
+   */
   setFlash: (type, message) => {
     const flashes = document.querySelector('#main-flashes');
     if (!flashes) {
@@ -640,8 +757,9 @@ const account = {
     flashes.replaceChildren(alert);
   },
 
-  // Enable or disable the action buttons for the current open tab,
-  // based on whether any items are selected in that tab.
+  /**
+   * Enable or disable the active tab's action button based on selected rows.
+   */
   setActionButtonState: () => {
     const activeTab = document.querySelector('.tab-pane.active');
     if (!activeTab) return;
@@ -666,16 +784,23 @@ const account = {
   },
 
   /**
-   * Create labels for action buttons based on state.
+   * Create a label for an action button based on its enabled state and selection count.
+   *
    * @param {string} action - The action name (e.g., 'Renew', 'Cancel').
    * @param {boolean} disabled - Whether the button is disabled.
    * @param {number} selectedCount - Number of selected items in the table.
+   * @returns {string} Button label.
    */
   buttonText: (action, disabled, selectedCount) => {
     return disabled ? action : `${action} ${selectedCount} item${selectedCount > 1 ? 's' : ''}`;
   },
 
   // Helper function: select-all checkbox for the active tab
+  /**
+   * Set all row checkboxes in the active tab to match the select-all checkbox.
+   *
+   * @param {Event} event - Change event from the select-all checkbox.
+   */
   toggleAllCheckboxes: (event) => {
     const checked = event.target.checked;
     const activeTabId = document.querySelector('.tab-pane.active').getAttribute('id');
@@ -686,6 +811,11 @@ const account = {
     account.setActionButtonState();
   },
 
+  /**
+   * Write a My Account diagnostic to the browser console.
+   *
+   * @param {string} message - Diagnostic message.
+   */
   logError: (message) => {
     console.error(`MyAccount error: ${message}`);
   }
