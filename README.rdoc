@@ -1,6 +1,6 @@
 = MyAccount
 
-This project rocks and uses MIT-LICENSE.
+This project provides individualized library account information for Cornell University Library patrons.
 
 == JavaScript tests
 
