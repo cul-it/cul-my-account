@@ -15,6 +15,7 @@ function setup(selectedIds, cancelResult) {
   const pendingTab = { textContent: '' };
   const pendingPanel = {
     children: [],
+    querySelector: () => null,
     replaceChildren(...children) { this.children = children; }
   };
   const flash = {
@@ -28,6 +29,7 @@ function setup(selectedIds, cancelResult) {
       remove() {}
     }
   }];
+  const cancelButton = { setAttribute(name, value) { this[name] = value; } };
 
   selectedIds.forEach((id) => {
     const checkbox = { id, checked: true };
@@ -51,7 +53,7 @@ function setup(selectedIds, cancelResult) {
       if (selector === '#pending-requests') return pendingPanel;
       if (selector === '.tab-pane.active') return { id: 'pending-requests' };
       if (selector === '#cancel') {
-        return { setAttribute() {}, textContent: '', disabled: false };
+        return cancelButton;
       }
       throw new Error(`Unexpected selector: ${selector}`);
     },
@@ -60,7 +62,7 @@ function setup(selectedIds, cancelResult) {
         return checkboxes;
       }
       if (selector === '#pending-requests tr.item') return rows;
-      if (selector === '#request-loading-spinner') return spinners;
+      if (selector === '#pending-requests #request-loading-spinner') return spinners;
       throw new Error(`Unexpected selector: ${selector}`);
     },
     getElementById: (id) => id === 'pending-requests'
@@ -90,9 +92,10 @@ function setup(selectedIds, cancelResult) {
 
   vm.runInNewContext(source, context, { filename: 'account.js' });
   const account = vm.runInContext('account', context);
+  const setActionButtonState = account.setActionButtonState;
   account.setActionButtonState = () => {};
   account.logError = (message) => { throw new Error(message); };
-  return { account, flash, pendingPanel, pendingTab, requests, rows, spinners };
+  return { account, cancelButton, flash, pendingPanel, pendingTab, requests, rows, spinners, setActionButtonState };
 }
 
 function jsonResponse(data) {
@@ -145,4 +148,37 @@ test('cancels a duplicated request ID once and removes duplicate rows', async ()
   assert.equal(requests.length, 1);
   assert.equal(rows.length, 0);
   assert.equal(pendingTab.textContent, 'Pending requests (0)');
+});
+
+test('prevents a second cancellation and restores the button after failure', async () => {
+  const { account, cancelButton, setActionButtonState } = setup(['request-1'], () => ({ code: 204 }));
+  account.setActionButtonState = setActionButtonState;
+  account.setFlash = () => {};
+  let rejectCancellation;
+  let calls = 0;
+  account.cancelRequest = () => {
+    calls += 1;
+    return new Promise((resolve, reject) => { rejectCancellation = reject; });
+  };
+
+  const cancellation = account.cancelItems();
+  assert.equal(cancelButton.disabled, true);
+  account.setActionButtonState('pending-requests');
+  assert.equal(cancelButton.disabled, true);
+  await account.cancelItems();
+  assert.equal(calls, 1);
+  rejectCancellation(new Error('Cancellation failed'));
+  await cancellation;
+  assert.equal(cancelButton.disabled, false);
+  assert.equal(cancelButton['aria-disabled'], 'false');
+});
+
+test('preserves the incomplete-results warning when the last visible request is cancelled', async () => {
+  const { account, pendingPanel } = setup(['request-1'], () => ({ code: 204 }));
+  const warning = { textContent: 'Some requests could not be loaded' };
+  pendingPanel.querySelector = () => warning;
+
+  await account.cancelItems();
+
+  assert.equal(pendingPanel.children[0], warning);
 });

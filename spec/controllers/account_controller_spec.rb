@@ -485,5 +485,27 @@ RSpec.describe MyAccount::AccountController, type: :controller do
       expect(response.content_type).to start_with('application/json')
       expect(JSON.parse(response.body)).to be_an(Array)
     end
+
+    it 'returns an error when BorrowDirect is unavailable' do
+      allow(controller).to receive(:user).and_return('testuser')
+      allow(CUL::FOLIO::Edge).to receive(:authenticate).and_return({ code: 200, token: 'token' })
+      allow(RestClient).to receive(:get).and_raise(RestClient::ServiceUnavailable)
+
+      post :get_bd_requests, as: :json, xhr: true
+
+      expect(response).to have_http_status(:bad_gateway)
+      expect(JSON.parse(response.body)['error']).to eq('Unable to retrieve BorrowDirect requests')
+    end
+
+    it 'returns an error without querying BorrowDirect when authentication fails' do
+      allow(controller).to receive(:user).and_return('testuser')
+      allow(CUL::FOLIO::Edge).to receive(:authenticate).and_return({ code: 401 })
+      expect(RestClient).not_to receive(:get)
+
+      post :get_bd_requests, as: :json, xhr: true
+
+      expect(response).to have_http_status(:bad_gateway)
+      expect(JSON.parse(response.body)['error']).to eq('Unable to retrieve BorrowDirect requests')
+    end
   end
 end

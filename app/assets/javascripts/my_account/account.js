@@ -10,6 +10,7 @@ const account = {
     bd: []
   },
   userRecord: null,
+  actionsInProgress: { checkouts: false, 'pending-requests': false },
 
   /**
    * Register account page handlers and start loading patron and account data.
@@ -46,10 +47,6 @@ const account = {
 
       event.preventDefault();
       event.stopPropagation();
-      document.querySelectorAll('#request-loading-spinner').forEach((spinner) => {
-        spinner.classList.remove('d-none');
-      });
-
       if (button.id === 'cancel') {
         account.cancelItems();
       } else if (button.id === 'renew') {
@@ -58,7 +55,7 @@ const account = {
     });
 
     // Update action button state when a tab is shown
-    document.addEventListener('shown.bs.tab', account.setActionButtonState);
+    document.addEventListener('shown.bs.tab', () => account.setActionButtonState());
   },
 
   /**
@@ -68,51 +65,51 @@ const account = {
    */
   async loadAccountData() {
     const folioQuery = account.postQuery('/myaccount/get_folio_data').then((data) => {
-      if (account.isSuccessfulApiResult(data)) {
-        account.requests.folio = data.account.holds;
-        account.showCheckouts(data);
-        account.showFines(data);
+      if (!account.isSuccessfulApiResult(data) || !Array.isArray(data.account?.holds)) {
+        throw new Error(`FOLIO query failed with error ${data.error} (${data.code})`);
       }
+      account.requests.folio = data.account.holds;
+      account.showCheckouts(data);
+      account.showFines(data);
       return data;
+    }).catch((error) => {
+      account.logError(`Couldn't retrieve FOLIO account data: ${error.message}`);
+      ['checkouts', 'fines'].forEach((id) => {
+        document.getElementById(id).textContent =
+          "Couldn't retrieve account information. Please ask a librarian for assistance.";
+      });
+      throw error;
     });
 
     const illiadQuery = account.postQuery('/myaccount/get_illiad_data').then((data) => {
       if (data.code >= 300) throw new Error(`ILLiad query failed with error ${data.error} (${data.code})`);
+      if (!Array.isArray(data?.pending) || !Array.isArray(data?.available)) {
+        throw new Error(Array.isArray(data) ? data[5] || 'ILLiad lookup failed' : 'ILLiad lookup failed');
+      }
       account.requests.illiad = data;
       return data;
     });
 
     const bdQuery = account.postQuery('/myaccount/get_bd_requests').then((data) => {
       if (data.code >= 300) throw new Error(`BorrowDirect query failed with error ${data.error} (${data.code})`);
+      if (!Array.isArray(data)) throw new Error('BorrowDirect lookup returned invalid data');
       account.requests.bd = data;
       return data;
     });
 
-    // FOLIO account data is needed for both the checkout pane and the requests panes.
-    // Requests in FOLIO have to be combined with requests from ILLiad and BD, though,
-    // which takes a bit of manipulation. So we use promises to ensure all data is loaded before proceeding.
-    try {
-      const [folioAccount, illiadAccount] = await Promise.all([folioQuery, illiadQuery, bdQuery]);
-
-      if (!account.isSuccessfulApiResult(folioAccount)) {
-        account.logError(`FOLIO query failed with error ${folioAccount.error} (${folioAccount.code})`);
-        document.querySelector('#checkouts').textContent =
-          "Couldn't retrieve account information. Please ask a librarian for assistance.";
+    const results = await Promise.allSettled([folioQuery, illiadQuery, bdQuery]);
+    results.slice(1).forEach((result) => {
+      if (result.status === 'rejected') {
+        account.logError(`Couldn't retrieve requests: ${result.reason}`);
       }
+    });
 
-      if (!Array.isArray(illiadAccount?.pending) || !Array.isArray(illiadAccount?.available)) {
-        const errorMessage = Array.isArray(illiadAccount) ? illiadAccount[5] : null;
-        account.logError(errorMessage || "couldn't retrieve user account data from ILLiad");
-      }
-
-      await account.showRequests(
-        account.requests.folio,
-        account.requests.illiad,
-        account.requests.bd
-      );
-    } catch (error) {
-      account.logError(`Problem combining account lookup results (${error})`);
-    }
+    await account.showRequests(
+      results[0].status === 'fulfilled' ? results[0].value.account.holds : [],
+      results[1].status === 'fulfilled' ? results[1].value : { available: [], pending: [] },
+      results[2].status === 'fulfilled' ? results[2].value : [],
+      results.some((result) => result.status === 'rejected')
+    );
   },
 
   /**
@@ -255,14 +252,19 @@ const account = {
    * @param {Array<Object>} folioData - FOLIO records
    * @param {Object|Array} illiadData - ILLiad response or error
    * @param {Array<Object>} bdData - BorrowDirect request records
+   * @param {boolean} [incomplete=false] - Whether a request source failed to load.
    * @returns {Promise<void>}
    */
-  showRequests: async (folioData, illiadData, bdData) => {
+  showRequests: async (folioData, illiadData, bdData, incomplete = false) => {
     try {
       const available = [...(illiadData?.available || [])];
       let pending = illiadData?.pending || [];
       const folioTitles = [];
       const folioServicePoints = [];
+
+      console.log('FOLIO Data:', folioData);
+      console.log('ILLIAD Data:', illiadData);
+      console.log('BorrowDirect Data:', bdData);  
 
       // Determining which requests should appear as pending or available, from three disparate data sources,
       // entails a number of awkward hacks. Here is the first one. If items from the ILL data feed have a
@@ -347,11 +349,14 @@ const account = {
         { requests: available }
       ).then((data) => {
         account.renderAccountTable('available-requests', data.record);
+        if (incomplete) account.showIncompleteRequests('available-requests');
         document.querySelector('#availableTab').textContent =
           `Ready for pickup (${data.locals.available_requests.length})`;
         account.setActionButtonState();
       }).catch((error) => {
         account.logError(`Couldn't render available requests: ${error.message}`);
+        document.getElementById('available-requests').textContent =
+          "Couldn't display requests. Please try again or ask a librarian for assistance.";
       });
 
       // Pending requests tab:
@@ -360,11 +365,14 @@ const account = {
         { requests: pending }
       ).then((data) => {
         account.renderAccountTable('pending-requests', data.record);
+        if (incomplete) account.showIncompleteRequests('pending-requests');
         document.querySelector('#pendingTab').textContent =
           `Pending requests (${data.locals.pending_requests.length})`;
         account.setActionButtonState();
       }).catch((error) => {
         account.logError(`Couldn't render pending requests: ${error.message}`);
+        document.getElementById('pending-requests').textContent =
+          "Couldn't display requests. Please try again or ask a librarian for assistance.";
       });
 
       await Promise.all([renderAvailable, renderPending]);
@@ -374,7 +382,25 @@ const account = {
       });
     } catch (error) {
       account.logError(`Couldn't combine or render requests: ${error.message}`);
+      ['available-requests', 'pending-requests'].forEach((id) => {
+        document.getElementById(id).textContent =
+          "Couldn't display requests. Please try again or ask a librarian for assistance.";
+      });
     }
+  },
+
+  /**
+   * Warn that a request table does not include every source.
+   *
+   * @param {string} containerId - ID of the request tab to update.
+   */
+  showIncompleteRequests: (containerId) => {
+    const container = document.getElementById(containerId);
+    container.querySelector('p.no-results')?.remove();
+    const warning = document.createElement('p');
+    warning.className = 'alert alert-warning';
+    warning.textContent = "Some requests could not be loaded. Please try again or ask a librarian for assistance.";
+    container.prepend(warning);
   },
 
   /**
@@ -499,25 +525,24 @@ const account = {
    * @returns {Promise<void>}
    */
   renewItems: async () => {
+    if (account.actionsInProgress.checkouts) return;
     const itemIds = Array.from(
       document.querySelectorAll(
         '#checkouts tr.item input[type="checkbox"]:checked:not(.select-all)'
       )
     ).map((checkbox) => checkbox.id).filter(Boolean);
 
-    if (itemIds.length === 0) {
-      document.querySelectorAll('#request-loading-spinner').forEach((spinner) => {
-        spinner.classList.add('d-none');
-      });
-      return;
-    }
+    if (itemIds.length === 0) return;
 
-    // Clear the status messages for all selected items before attempting renewal
-    document.querySelectorAll('#checkouts td.status').forEach((status) => {
-      status.textContent = '';
-    });
-
+    account.actionsInProgress.checkouts = true;
     try {
+      account.setActionButtonState('checkouts');
+      document.querySelectorAll('#checkouts #request-loading-spinner').forEach((spinner) => {
+        spinner.classList.remove('d-none');
+      });
+      document.querySelectorAll('#checkouts td.status').forEach((status) => {
+        status.textContent = '';
+      });
       const results = await Promise.allSettled(itemIds.map((id) => account.renewItem(id)));
       const failures = results.filter((result) => result.status === 'rejected');
 
@@ -531,10 +556,11 @@ const account = {
 
       window.scrollTo(0, 0);
     } finally {
-      document.querySelectorAll('#request-loading-spinner').forEach((spinner) => {
+      account.actionsInProgress.checkouts = false;
+      document.querySelectorAll('#checkouts #request-loading-spinner').forEach((spinner) => {
         spinner.classList.add('d-none');
       });
-      account.setActionButtonState();
+      account.setActionButtonState('checkouts');
     }
   },
 
@@ -544,6 +570,7 @@ const account = {
    * @returns {Promise<void>}
    */
   cancelItems: async () => {
+    if (account.actionsInProgress['pending-requests']) return;
     const selectedRequestIds = Array.from(
       document.querySelectorAll(
         '#pending-requests tr.item input[type="checkbox"]:checked:not(.select-all)'
@@ -551,21 +578,21 @@ const account = {
     ).map((checkbox) => checkbox.id).filter(Boolean);
     const requestIds = [...new Set(selectedRequestIds)];
 
-    if (requestIds.length === 0) {
-      document.querySelectorAll('#request-loading-spinner').forEach((spinner) => {
-        spinner.classList.add('d-none');
-      });
-      return;
-    }
+    if (requestIds.length === 0) return;
 
+    account.actionsInProgress['pending-requests'] = true;
     try {
+      account.setActionButtonState('pending-requests');
+      document.querySelectorAll('#pending-requests #request-loading-spinner').forEach((spinner) => {
+        spinner.classList.remove('d-none');
+      });
       const results = await Promise.allSettled(
         requestIds.map((id) => account.cancelRequest(id))
       );
       const failures = results.filter((result) => result.status === 'rejected');
 
       if (failures.length === 0) {
-        account.setFlash('alert-success', 'Cancellation complete');
+        account.setFlash('alert-success', 'Cancellation succeeded');
       } else if (failures.length === requestIds.length) {
         account.setFlash('alert-danger', 'None of the selected requests could be cancelled');
       } else {
@@ -574,10 +601,11 @@ const account = {
 
       window.scrollTo(0, 0);
     } finally {
-      document.querySelectorAll('#request-loading-spinner').forEach((spinner) => {
+      account.actionsInProgress['pending-requests'] = false;
+      document.querySelectorAll('#pending-requests #request-loading-spinner').forEach((spinner) => {
         spinner.classList.add('d-none');
       });
-      account.setActionButtonState();
+      account.setActionButtonState('pending-requests');
     }
   },
 
@@ -629,6 +657,11 @@ const account = {
     if (remaining === 0) {
       const pendingRequests = document.getElementById('pending-requests');
       if (pendingRequests) {
+        const warning = pendingRequests.querySelector('.alert-warning');
+        if (warning) {
+          pendingRequests.replaceChildren(warning);
+          return;
+        }
         const message = document.createElement('p');
         message.className = 'no-results';
         message.textContent = 'You have no pending requests.';
@@ -758,15 +791,15 @@ const account = {
   },
 
   /**
-   * Enable or disable the active tab's action button based on selected rows.
+   * Enable or disable a tab's action button based on selected rows and in-flight actions.
+   *
+   * @param {string} [tabId] - Tab to update; defaults to the active tab.
    */
-  setActionButtonState: () => {
-    const activeTab = document.querySelector('.tab-pane.active');
-    if (!activeTab) return;
-
-    const activeTabId = activeTab.id;
+  setActionButtonState: (tabId) => {
+    const activeTabId = tabId || document.querySelector('.tab-pane.active')?.id;
+    if (!activeTabId) return;
     const selectedCount = document.querySelectorAll(`#${activeTabId} tr.item input[type="checkbox"]:checked:not(.select-all)`).length;
-    const buttonsDisabled = selectedCount === 0;
+    const buttonsDisabled = selectedCount === 0 || account.actionsInProgress[activeTabId];
 
     if (activeTabId === 'checkouts') {
       const renewButton = document.querySelector('#renew');

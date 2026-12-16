@@ -356,6 +356,8 @@ module MyAccount
         response = CUL::FOLIO::Edge.authenticate(ENV['RESHARE_STATUS_URL'], ENV['RESHARE_TENANT'], ENV['RESHARE_USER'], ENV['RESHARE_PW'], method: :old)
         if response[:code] >= 300
           Rails.logger.error "MyAccount error: Could not create a ReShare token for #{ENV['RESHARE_USER']}"
+          render json: { error: 'Unable to retrieve BorrowDirect requests' }, status: :bad_gateway
+          return
         else
           token = response[:token]
         end
@@ -376,8 +378,9 @@ module MyAccount
         # So we need to ensure that the patronIdentifier of each result matches our netid.
         items.select! { |i| i['patronIdentifier'] == netid }
       rescue RestClient::Exception => e
-        items = []
         Rails.logger.error "MyAccount error: Couldn\'t retrieve patron requests from ReShare (#{e})."
+        render json: { error: 'Unable to retrieve BorrowDirect requests' }, status: :bad_gateway
+        return
       end
 
       cleaned_items = []

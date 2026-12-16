@@ -61,7 +61,7 @@ function setup(selectedIds) {
       if (selector === '#checkouts td.status') {
         return Array.from(rows.values(), (row) => row.querySelector('td.status'));
       }
-      if (selector === '#request-loading-spinner') return spinners;
+      if (selector === '#checkouts #request-loading-spinner') return spinners;
       throw new Error(`Unexpected selector: ${selector}`);
     },
     getElementById: (id) => rows.get(id),
@@ -93,9 +93,10 @@ function setup(selectedIds) {
 
   vm.runInNewContext(source, context, { filename: 'account.js' });
   const account = vm.runInContext('account', context);
+  const setActionButtonState = account.setActionButtonState;
   account.setActionButtonState = () => {};
   account.logError = (message) => { throw new Error(message); };
-  return { account, flash, rows, statuses };
+  return { account, flash, rows, statuses, document, setActionButtonState };
 }
 
 function jsonResponse(data) {
@@ -115,4 +116,32 @@ test('renews selected checkouts, reports partial failure, and updates row status
   ]);
   assert.equal(flash.children[0].className, 'alert alert-dismissible alert-warning');
   assert.equal(flash.children[0].children[1].textContent, 'Some items could not be renewed');
+});
+
+test('prevents a second renewal and keeps the button disabled until the request finishes', async () => {
+  const { account, document, setActionButtonState } = setup(['item-1']);
+  const button = {
+    setAttribute(name, value) { this[name] = value; }
+  };
+  const querySelector = document.querySelector;
+  document.querySelector = (selector) => selector === '#renew' ? button : querySelector(selector);
+  account.setActionButtonState = setActionButtonState;
+  account.setFlash = () => {};
+  let resolveRenewal;
+  let calls = 0;
+  account.renewItem = () => {
+    calls += 1;
+    return new Promise((resolve) => { resolveRenewal = resolve; });
+  };
+
+  const renewal = account.renewItems();
+  assert.equal(button.disabled, true);
+  account.setActionButtonState('checkouts');
+  assert.equal(button.disabled, true);
+  await account.renewItems();
+  assert.equal(calls, 1);
+  resolveRenewal({});
+  await renewal;
+  assert.equal(button.disabled, false);
+  assert.equal(button['aria-disabled'], 'false');
 });

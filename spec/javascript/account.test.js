@@ -22,6 +22,9 @@ function setup() {
   containers.forEach((id) => {
     nodes[id] = {
       innerHTML: '',
+      children: [],
+      querySelector: () => null,
+      prepend(child) { this.children.unshift(child); },
       dispatchEvent: (event) => {
         assert.equal(event.type, 'myaccount:table-loaded');
         assert.equal(event.bubbles, true);
@@ -34,6 +37,7 @@ function setup() {
       if (selector === 'meta[name="csrf-token"]') return { content: 'token' };
       if (selector === '.tab-pane.active') return { id: 'pending-requests' };
       if (selector === '#cancel') return cancelButton;
+      if (selector === '#checkouts') return nodes.checkouts;
       if (selector === '#availableTab' || selector === '#pendingTab') {
         const node = { textContent: '' };
         nodes[selector.slice(1)] = node;
@@ -96,6 +100,8 @@ function setup() {
 
   const account = vm.runInContext('account', context);
   account.logError = (message) => { throw new Error(message); };
+  nodes.checkouts = { textContent: '' };
+  nodes.fines = { textContent: '' };
   return { account, nodes, requests, cancelButton };
 }
 
@@ -238,5 +244,75 @@ test('logs the message returned when the ILLiad lookup fails', async () => {
 
   await account.loadAccountData();
 
-  assert.deepEqual(errors, ['ILLiad lookup failed']);
+  assert.deepEqual(errors, ["Couldn't retrieve requests: Error: ILLiad lookup failed"]);
+});
+
+for (const failedSource of ['folio', 'illiad', 'bd']) {
+  test(`shows available requests and warns when ${failedSource} lookup fails`, async () => {
+    const { account, nodes } = setup();
+    const errors = [];
+    let checkoutsRendered = false;
+    account.logError = (message) => errors.push(message);
+    account.showCheckouts = () => { checkoutsRendered = true; };
+    account.showFines = () => {};
+    account.postQuery = async (url, body) => {
+      if (url === `/myaccount/get_${failedSource === 'bd' ? 'bd_requests' : `${failedSource}_data`}`) {
+        throw new Error(`${failedSource} unavailable`);
+      }
+      if (url === '/myaccount/get_folio_data') {
+        return { code: 200, account: { holds: [], loans: [], charges: [] } };
+      }
+      if (url === '/myaccount/get_illiad_data') {
+        return { available: [{ tl: 'Available ILL item' }], pending: [] };
+      }
+      if (url === '/myaccount/get_bd_requests') {
+        return [{ iid: 'bd-1', tl: 'Pending BD item', status: 'ENTERED' }];
+      }
+      const key = url.endsWith('available') ? 'available_requests' : 'pending_requests';
+      return { record: '<p>Rendered requests</p>', locals: { [key]: body.requests } };
+    };
+
+    await account.loadAccountData();
+
+    assert.equal(checkoutsRendered, failedSource !== 'folio');
+    assert.ok(errors.some((message) => message.includes(`${failedSource} unavailable`)));
+    for (const id of ['available-requests', 'pending-requests']) {
+      assert.match(nodes[id].children[0].textContent, /Some requests could not be loaded/);
+    }
+    if (failedSource === 'folio') {
+      assert.match(nodes.checkouts.textContent, /Couldn't retrieve account information/);
+      assert.match(nodes.fines.textContent, /Couldn't retrieve account information/);
+    } else if (failedSource === 'illiad') {
+      assert.equal(nodes.pendingTab.textContent, 'Pending requests (1)');
+    } else {
+      assert.equal(nodes.availableTab.textContent, 'Ready for pickup (1)');
+    }
+  });
+}
+
+test('replaces an empty-results message with a warning for incomplete requests', () => {
+  const { account, nodes } = setup();
+  let removed = false;
+  nodes['pending-requests'].querySelector = () => ({ remove() { removed = true; } });
+
+  account.showIncompleteRequests('pending-requests');
+
+  assert.equal(removed, true);
+  assert.match(nodes['pending-requests'].children[0].textContent, /Some requests could not be loaded/);
+});
+
+test('reports a request table rendering failure in the affected tab', async () => {
+  const { account, nodes } = setup();
+  const errors = [];
+  account.logError = (message) => errors.push(message);
+  account.postQuery = async (url) => {
+    if (url.endsWith('available')) throw new Error('HTTP 500');
+    return { record: '<p>Pending</p>', locals: { pending_requests: [] } };
+  };
+
+  await account.showRequests([], { available: [], pending: [] }, []);
+
+  assert.match(nodes['available-requests'].textContent, /Couldn't display requests/);
+  assert.equal(nodes['pending-requests'].innerHTML, '<p>Pending</p>');
+  assert.ok(errors.some((message) => message.includes('HTTP 500')));
 });
