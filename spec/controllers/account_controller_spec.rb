@@ -393,6 +393,29 @@ RSpec.describe MyAccount::AccountController, type: :controller do
     end
   end
 
+  describe 'JSON table rendering' do
+    examples = [
+      [:ajax_checkouts, :checkouts, { dueDate: '2024-02-01', item: { itemId: '1', title: 'Book' } }, 'Book'],
+      [:ajax_fines, :fines, { accrualDate: '2024-02-01', chargeAmount: { amount: '5' }, reason: 'Fine' }, 'Fine'],
+      [:ajax_illiad_available, :requests, { iid: '1', tl: 'Available book' }, 'Available book'],
+      [:ajax_illiad_pending, :requests, { iid: '1', tl: 'Pending book', requestDate: '2024-02-01' }, 'Pending book']
+    ]
+
+    examples.each do |action, parameter, item, expected_text|
+      it "renders the HTML partial for #{action} in a JSON response" do
+        allow(controller).to receive(:render_to_string).and_call_original
+
+        post action, params: { parameter => [item] }, as: :json, xhr: true
+
+        expect(response).to have_http_status(:ok)
+        expect(response.media_type).to eq('application/json')
+        fragment = Nokogiri::HTML.fragment(JSON.parse(response.body).fetch('record'))
+        expect(fragment.css('table tbody tr').length).to eq(1)
+        expect(fragment.text).to include(expected_text)
+      end
+    end
+  end
+
   describe '#reshare_shipped_status' do
     subject { controller.send(:reshare_shipped_status, item) }
 

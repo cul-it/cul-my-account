@@ -285,7 +285,7 @@ module MyAccount
     def ajax_checkouts
       @checkouts = params['checkouts'] || []
       # @checkouts.sort_by! { |c| Date.parse(c['dueDate']) }
-      render json: { record: render_to_string('_checkouts', layout: false), locals: { checkouts: @checkouts } }
+      render json: { record: render_to_string('_checkouts', formats: [:html], layout: false), locals: { checkouts: @checkouts } }
     end
 
     # Retrieve a service point record from FOLIO
@@ -327,21 +327,21 @@ module MyAccount
     def ajax_fines
       fines = params['fines']
       @fines = fines.is_a?(Array) ? fines : fines&.values.to_a
-      render json: { record: render_to_string('_fines', layout: false), locals: { fines: @fines } }
+      render json: { record: render_to_string('_fines', formats: [:html], layout: false), locals: { fines: @fines } }
     end
 
     # Render the _available_requests partial in response to an AJAX call
     def ajax_illiad_available
       requests = params['requests']
       @available_requests = requests.is_a?(Array) ? requests : requests&.values.to_a
-      render json: { record: render_to_string('_available_requests', layout: false), locals: { available_requests: @available_requests } }
+      render json: { record: render_to_string('_available_requests', formats: [:html], layout: false), locals: { available_requests: @available_requests } }
     end
 
     # Render the _pending_requests partial in response to an AJAX call
     def ajax_illiad_pending
       requests = params['requests']
       @pending_requests = requests.is_a?(Array) ? requests : requests&.values.to_a
-      render json: { record: render_to_string('_pending_requests', layout: false), locals: { pending_requests: @pending_requests } }
+      render json: { record: render_to_string('_pending_requests', formats: [:html], layout: false), locals: { pending_requests: @pending_requests } }
     end
 
     def get_bd_requests
