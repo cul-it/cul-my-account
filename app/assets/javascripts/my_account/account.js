@@ -261,10 +261,6 @@ const account = {
       const folioTitles = [];
       const folioServicePoints = [];
 
-      console.log('FOLIO Data:', folioData);
-      console.log('ILLIAD Data:', illiadData);
-      console.log('BorrowDirect Data:', bdData);  
-
       // Determining which requests should appear as pending or available, from three disparate data sources,
       // entails a number of awkward hacks. Here is the first one. If items from the ILL data feed have a
       // TransactionStatus of "Checked out in FOLIO", they should be filtered out of the array because they'll
