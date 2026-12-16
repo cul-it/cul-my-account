@@ -1,5 +1,5 @@
 - if @checkouts.length == 0 
-  %p.no-results
+  %p.py-4
     You have no items checked out.
 - else
   - Rails.logger.debug "mjc12test: starting checkouts display"
@@ -11,10 +11,10 @@
         %tr
           %th{:scope => 'col', :class => 'myacct-col-5', 'data-nonsort' => true }
             = check_box_tag 'toggle-all-checkouts', 1, nil, {:id => '', :class => 'select-all', 'aria-label' => 'Select all'}
-          %th{:scope => 'col', :class => 'myacct-col-10 sortable', 'aria-sort' => 'none', 'data-default-sort' => true, :tabindex => '0'} Due date
-          %th{:scope => 'col', :class => 'myacct-col-50 sortable', 'aria-sort' => 'none', :tabindex => '0'} Title
-          %th{:scope => 'col', :class => 'myacct-col-20 sortable', 'aria-sort' => 'none', :tabindex => '0'} Author
-          %th{:scope => 'col', :class => 'myacct-col-20 sortable', 'aria-sort' => 'none', :tabindex => '0'} Status
+          %th{:scope => 'col', :class => 'w-auto sortable text-nowrap', 'aria-sort' => 'none', 'data-default-sort' => true, :tabindex => '0'} Due date
+          %th{:scope => 'col', :class => 'w-auto sortable', 'aria-sort' => 'none', :tabindex => '0'} Title
+          %th{:scope => 'col', :class => 'w-auto sortable', 'aria-sort' => 'none', :tabindex => '0'} Author
+          %th{:scope => 'col', :class => 'w-auto sortable', 'aria-sort' => 'none', :tabindex => '0'} Status
       %tbody
         - @checkouts.sort_by { |c| [c['dueDate'], c['item']['title']] }.each do |c|
           %tr.item{:id => "#{c['item']['itemId']}", :data => {:system => system_tag(c)}}
@@ -48,7 +48,7 @@
               = status_display c
     = hidden_field_tag 'num_checkouts', @checkouts.length
 
-  %div.sticky-btn-container 
+  %div.sticky-bottom.bg-white.border-top.pt-3.pb-1
     - if ENV['MY_ACCOUNT_READONLY']
       %div.mt-4
         %p

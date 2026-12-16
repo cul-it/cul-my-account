@@ -7,6 +7,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 ### Added
 - Display links to articles delivered in the available requests tab. (DACCESS-30)
 - Default table sort indicators for each view
+- Convert scss to css, remove gem sassc, and use bootstrap classes where possible (DACCESS-1093)
 
 ### Changed
 - When an item is renewed, uncheck the item checkbox in the list; also, show the failed/succeeded message
