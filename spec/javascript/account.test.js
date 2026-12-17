@@ -102,12 +102,67 @@ function setup() {
   account.logError = (message) => { throw new Error(message); };
   nodes.checkouts = { textContent: '' };
   nodes.fines = { textContent: '' };
-  return { account, nodes, requests, cancelButton, document };
+  return { account, nodes, requests, cancelButton, document, context };
 }
 
 function jsonResponse(data) {
   return { ok: true, json: async () => data };
 }
+
+test('renders checkouts and fines using JSON POST requests', async () => {
+  const { account, document, context } = setup();
+  const tabs = { '#checkoutsTab': {}, '#finesTab': {} };
+  const querySelector = document.querySelector;
+  document.querySelector = (selector) => tabs[selector] || querySelector(selector);
+  const sent = [];
+  context.fetch = async (url, options) => {
+    sent.push({ url, options });
+    const key = url.endsWith('checkouts') ? 'checkouts' : 'fines';
+    return jsonResponse({ record: `<p>${key}</p>`, locals: { [key]: [{ id: key }] } });
+  };
+  const rendered = [];
+  const enriched = [];
+  account.renderAccountTable = (id, html) => rendered.push([id, html]);
+  account.addCatalogLinkAndSource = (checkout) => enriched.push(checkout.id);
+  account.setActionButtonState = () => {};
+  const accountData = {
+    account: { loans: [{ id: 'loan' }], charges: [{ id: 'charge' }], totalCharges: { amount: '2.50' } }
+  };
+
+  await account.showCheckouts(accountData);
+  await account.showFines(accountData);
+
+  assert.deepEqual(sent.map(({ url, options }) => [url, options.method, JSON.parse(options.body)]), [
+    ['/myaccount/ajax_checkouts', 'POST', { checkouts: [{ id: 'loan' }] }],
+    ['/myaccount/ajax_fines', 'POST', { fines: [{ id: 'charge' }] }]
+  ]);
+  sent.forEach(({ options }) => {
+    assert.equal(options.headers.Accept, 'application/json');
+    assert.equal(options.headers['Content-Type'], 'application/json');
+    assert.equal(options.headers['X-CSRF-Token'], 'token');
+    assert.equal(options.headers['X-Requested-With'], 'XMLHttpRequest');
+  });
+  assert.deepEqual(rendered, [['checkouts', '<p>checkouts</p>'], ['fines', '<p>fines</p>']]);
+  assert.deepEqual(enriched, ['checkouts']);
+  assert.equal(tabs['#checkoutsTab'].textContent, 'Checked out (1)');
+  assert.equal(tabs['#finesTab'].textContent, 'Fines and fees ($2.50)');
+});
+
+test('logs HTTP failures when rendering checkouts or fines', async () => {
+  const { account, context } = setup();
+  context.fetch = async () => ({ ok: false, status: 500 });
+  const errors = [];
+  account.logError = (message) => errors.push(message);
+  const accountData = { account: { loans: [], charges: [] } };
+
+  await account.showCheckouts(accountData);
+  await account.showFines(accountData);
+
+  assert.deepEqual(errors, [
+    "Couldn't render checkouts: /myaccount/ajax_checkouts: HTTP 500",
+    "Couldn't render fines: /myaccount/ajax_fines: HTTP 500"
+  ]);
+});
 
 test('combines ILLiad, FOLIO, and BorrowDirect requests into rendered tables', async () => {
   const { account, nodes, requests, cancelButton } = setup();

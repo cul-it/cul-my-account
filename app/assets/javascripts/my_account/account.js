@@ -180,22 +180,9 @@ const account = {
    */
   showCheckouts: async (accountData) => {
     try {
-      const response = await fetch('/myaccount/ajax_checkouts', {
-        method: 'POST',
-        headers: {
-          'Accept': 'application/json',
-          'Content-Type': 'application/json',
-          'X-CSRF-Token': document.querySelector('meta[name="csrf-token"]').content,
-          'X-Requested-With': 'XMLHttpRequest'
-        },
-        body: JSON.stringify({ checkouts: accountData.account.loans })
+      const data = await account.postQuery('/myaccount/ajax_checkouts', {
+        checkouts: accountData.account.loans
       });
-
-      if (!response.ok) {
-        throw new Error(`Showing checkouts failed with HTTP ${response.status}`);
-      }
-
-      const data = await response.json();
 
       account.renderAccountTable('checkouts', data.record);
       document.querySelector('#checkoutsTab').textContent =
@@ -218,22 +205,10 @@ const account = {
    */
   showFines: async (accountData) => {
     try {
-      const response = await fetch('/myaccount/ajax_fines', {
-        method: 'POST',
-        headers: {
-          'Accept': 'application/json',
-          'Content-Type': 'application/json',
-          'X-CSRF-Token': document.querySelector('meta[name="csrf-token"]').content,
-          'X-Requested-With': 'XMLHttpRequest'
-        },
-        body: JSON.stringify({ fines: accountData.account.charges })
+      const data = await account.postQuery('/myaccount/ajax_fines', {
+        fines: accountData.account.charges
       });
 
-      if (!response.ok) {
-        throw new Error(`HTTP ${response.status}`);
-      }
-
-      const data = await response.json();
       const fineTotal = `$${accountData.account.totalCharges.amount}`;
 
       account.renderAccountTable('fines', data.record);
