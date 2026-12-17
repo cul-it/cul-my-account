@@ -12,8 +12,8 @@
     %table#pending-requests-table.table.table-striped.tablesort
       %thead
         %tr
-          %th{:scope => 'col', :class => 'w-auto', 'data-nonsort' => true }
-            = check_box_tag 'toggle-all-all-requests', 1, nil, { :id => '', :class => 'select-all', 'aria-label' => 'Select all'}
+          %th{:scope => 'col', :class => 'w-auto text-center', 'data-nonsort' => true }
+            = check_box_tag 'toggle-all-all-requests', 1, nil, { :id => '', :class => 'select-all ms-0', 'aria-label' => 'Select all'}
           %th{:scope => 'col', :class => 'w-auto sortable text-wrap', 'aria-sort' => 'none', 'data-default-sort' => true, :tabindex => '0'} Date requested
           %th{:scope => 'col', :class => 'sortable', :style => 'min-width: 200px', 'aria-sort' => 'none', :tabindex => '0'} Title
           %th{:scope => 'col', :class => 'w-auto sortable', 'aria-sort' => 'none', :tabindex => '0'} Author
