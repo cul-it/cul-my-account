@@ -15,7 +15,6 @@ gemspec
 
 gem 'rails', '~> 8.1'
 gem 'haml'
-gem 'sassc'
 gem 'rails-controller-testing'
 gem 'repost'
 
