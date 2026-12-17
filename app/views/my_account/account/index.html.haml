@@ -10,16 +10,18 @@
 - @fines = []
 
 - if @netid.nil?
-  %p ERROR: Your account information could not be retrieved. Please ask a librarian for help or report this using the feedback link below.
+  %div{:class => "alert alert-warning py4", :role => "alert"} 
+    %p ERROR: Your account information could not be retrieved. 
+    %p Please ask a librarian for help or report this using the feedback link below.
 - else
-  %h2
+  %h2{:class => "d-inline-block me-3"}
     Account information for 
     %span#userName{
       data: (Rails.env.development? ? { blur_target: true } : {}),
       class: (Rails.env.development? && ENV['DEBUG_PRIVACY'] == 'true' ? 'blurred' : nil)
     }
   - if Rails.env.development?
-    %span.dev-tools{:class => "alert alert-info"}
+    %span{:class => "alert alert-info d-inline-block align-middle text-nowrap mb-0 px-3 py-1"}
       %label
         %input#privacy-toggle{ type: 'checkbox', checked: ENV['DEBUG_PRIVACY'] == 'true', data: { action: 'toggle-privacy' }, onchange: "toggleBlurredElements()" }
         Privacy mode

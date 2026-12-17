@@ -1,0 +1,33 @@
+/* Style for sortable table headers */
+table.tablesort thead th.sortable {
+  cursor: pointer;
+  position: relative;
+  white-space: nowrap;
+  padding-right: 2rem;
+}
+
+/* Inactive gray icons for all sortable columns */
+table.tablesort thead th.sortable::after {
+  content: '\f0dc';
+  font-family: 'FontAwesome';
+  color: #ccc;
+  position: absolute;
+  right: 10px;
+  top: 50%;
+  transform: translateY(-50%);
+}
+
+/* Active column styles */
+table.tablesort thead th.sortable.ascending::after {
+  content: '\f0de'; /* chevron-up */
+  color: #333;
+}
+
+table.tablesort thead th.sortable.descending::after {
+  content: '\f0dd'; /* chevron-down */
+  color: #333;
+}
+
+.blurred {
+  filter: blur(5px);
+}

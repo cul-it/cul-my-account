@@ -1,15 +1,15 @@
 - if @fines.length == 0
-  %p.no-results
+  %p.py-4
     You have no fines or fees.
 - else
   %div.table-responsive
     %table#fines-table.table.table-striped.tablesort
       %thead
         %tr
-          %th{:scope => 'col', :class => 'myacct-col-10 sortable', 'aria-sort' => 'none', 'data-default-sort' => true, :tabindex => '0'} Incurred on
-          %th{:scope => 'col', :class => 'myacct-col-50 sortable', 'aria-sort' => 'none', :tabindex => '0'} Title
-          %th{:scope => 'col', :class => 'myacct-col-20 sortable', 'aria-sort' => 'none', :tabindex => '0'} Fine type
-          %th{:scope => 'col', :class => 'myacct-col-20 sortable', 'aria-sort' => 'none', :tabindex => '0'} Amount
+          %th{:scope => 'col', :class => 'w-auto sortable', 'aria-sort' => 'none', 'data-default-sort' => true, :tabindex => '0'} Incurred on
+          %th{:scope => 'col', :class => 'sortable', :style => 'min-width: 200px', 'aria-sort' => 'none', :tabindex => '0'} Title
+          %th{:scope => 'col', :class => 'w-auto sortable', 'aria-sort' => 'none', :tabindex => '0'} Fine type
+          %th{:scope => 'col', :class => 'w-auto sortable', 'aria-sort' => 'none', :tabindex => '0'} Amount
       %tbody
         - @fines.each do |f|
           %tr
