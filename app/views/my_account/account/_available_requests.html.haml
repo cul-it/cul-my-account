@@ -7,9 +7,13 @@
       %table#available-requests-table.table.table-striped.tablesort
         %thead
           %tr
+<<<<<<< HEAD
             %th{:scope => 'col', :class => 'sortable', 'aria-sort' => 'none', 'data-default-sort' => true, :tabindex => '0'} Title
+=======
+            %th{:scope => 'col', :class => 'sortable', :style => 'min-width: 200px', 'aria-sort' => 'none', :tabindex => '0'} Title
+>>>>>>> d658686 (update bootstrap classes on columns)
             %th{:scope => 'col', :class => 'w-auto sortable', 'aria-sort' => 'none', :tabindex => '0'} Author
-            %th{:scope => 'col', :class => 'text-wrap sortable', 'aria-sort' => 'none', :tabindex => '0'} Pickup / delivery
+            %th{:scope => 'col', :class => 'w-auto text-wrap sortable', 'aria-sort' => 'none', :tabindex => '0'} Pickup / delivery
         %tbody
           - @available_requests.each do |c|
             %tr.item{:id => "#{c['iid']}"} 
