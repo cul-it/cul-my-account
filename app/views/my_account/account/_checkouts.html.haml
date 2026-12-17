@@ -10,8 +10,8 @@
       %thead
         %tr
           %th{:scope => 'col', :class => 'myacct-col-5', 'data-nonsort' => true }
-            = check_box_tag 'toggle-all-checkouts', 1, nil, {:id => '', :class => 'select-all', 'aria-label' => 'Select all', :onclick => 'toggleAllCheckboxes(event)'}
-          %th{:scope => 'col', :class => 'myacct-col-10 sortable', 'aria-sort' => 'none', :tabindex => '0'} Due date
+            = check_box_tag 'toggle-all-checkouts', 1, nil, {:id => '', :class => 'select-all', 'aria-label' => 'Select all'}
+          %th{:scope => 'col', :class => 'myacct-col-10 sortable', 'aria-sort' => 'none', 'data-default-sort' => true, :tabindex => '0'} Due date
           %th{:scope => 'col', :class => 'myacct-col-50 sortable', 'aria-sort' => 'none', :tabindex => '0'} Title
           %th{:scope => 'col', :class => 'myacct-col-20 sortable', 'aria-sort' => 'none', :tabindex => '0'} Author
           %th{:scope => 'col', :class => 'myacct-col-20 sortable', 'aria-sort' => 'none', :tabindex => '0'} Status

@@ -8,6 +8,7 @@ RSpec.describe MyAccount::AccountController, type: :controller do
     routes.draw do
       get :intro, to: "my_account/account#intro"
       get :index, to: "my_account/account#index"
+      match '/', to: "my_account/account#index", via: [:get, :post], as: :my_account
       post :ajax_renew, to: "my_account/account#ajax_renew"
       post :ajax_cancel, to: "my_account/account#ajax_cancel"
       post :get_user_record, to: "my_account/account#get_user_record"
@@ -313,6 +314,24 @@ RSpec.describe MyAccount::AccountController, type: :controller do
       expect(response.content_type).to start_with('application/json')
       expect(JSON.parse(response.body)).to have_key('record')
     end
+
+    it 'accepts a JSON array of fines' do
+      post :ajax_fines, params: { fines: [{ amount: 5 }] }, as: :json
+      expect(JSON.parse(response.body).dig('locals', 'fines').length).to eq(1)
+    end
+
+    it 'renders normalized date and amount sort values' do
+      allow(controller).to receive(:render_to_string).and_call_original
+      post :ajax_fines, params: { fines: {
+        '1' => { accrualDate: '2023-10-01', chargeAmount: { amount: '1000.00' } }
+      } }
+
+      cells = Nokogiri::HTML.fragment(JSON.parse(response.body)['record']).css('tbody tr td')
+      expect(cells[0]['data-timestamp']).to eq('2023-10-01')
+      expect(cells[0].text.strip).to eq('10/1/23')
+      expect(cells[3]['data-sort-value']).to eq('1000.00')
+      expect(cells[3].text.strip).to eq('$1,000.00')
+    end
   end
 
   describe 'POST #ajax_illiad_available' do
@@ -321,6 +340,11 @@ RSpec.describe MyAccount::AccountController, type: :controller do
       expect(response.content_type).to start_with('application/json')
       expect(JSON.parse(response.body)).to have_key('record')
     end
+
+    it 'accepts a JSON array of requests' do
+      post :ajax_illiad_available, params: { requests: [{ iid: '1', status: 'waiting' }] }, as: :json
+      expect(JSON.parse(response.body).dig('locals', 'available_requests').length).to eq(1)
+    end
   end
 
   describe 'POST #ajax_illiad_pending' do
@@ -328,6 +352,67 @@ RSpec.describe MyAccount::AccountController, type: :controller do
       post :ajax_illiad_pending, params: { requests: { '1' => { status: 'pending' } } }
       expect(response.content_type).to start_with('application/json')
       expect(JSON.parse(response.body)).to have_key('record')
+    end
+
+    it 'accepts a JSON array of requests' do
+      post :ajax_illiad_pending, params: { requests: [{ iid: '1', status: 'pending' }] }, as: :json
+      expect(JSON.parse(response.body).dig('locals', 'pending_requests').length).to eq(1)
+    end
+
+    it 'renders sortable dates for FOLIO and ILLiad requests and leaves missing dates blank' do
+      allow(controller).to receive(:render_to_string).and_call_original
+      post :ajax_illiad_pending, params: { requests: {
+        '1' => { iid: '1', requestDate: '2024-02-01T10:00:00Z' },
+        '2' => { iid: '2', system: 'illiad', requestDate: '10/1/23' },
+        '3' => { iid: '3', system: 'bd' }
+      } }
+
+      dates = Nokogiri::HTML.fragment(JSON.parse(response.body)['record']).css('tbody tr td.date')
+      expect(dates.map { |date| date['data-timestamp'] }).to eq(['2024-02-01', '2023-10-01', nil])
+      expect(dates.map { |date| date.text.strip }).to eq(['2/1/24', '10/1/23', ''])
+    end
+  end
+
+  describe 'initial table sort' do
+    it 'marks the requested default column on each rendered table' do
+      allow(controller).to receive(:render_to_string).and_call_original
+      examples = [
+        [:ajax_checkouts, { checkouts: [{ dueDate: '2024-02-01', item: { itemId: '1', title: 'Book' } }] }, 'Due date'],
+        [:ajax_illiad_available, { requests: { '1' => { iid: '1', tl: 'Book' } } }, 'Title'],
+        [:ajax_illiad_pending, { requests: { '1' => { iid: '1', requestDate: '2024-02-01' } } }, 'Date requested'],
+        [:ajax_fines, { fines: { '1' => { accrualDate: '2024-02-01', chargeAmount: { amount: '5' } } } }, 'Incurred on']
+      ]
+
+      examples.each do |action, params, title|
+        post action, params: params
+        fragment = Nokogiri::HTML.fragment(JSON.parse(response.body)['record'])
+        headers = fragment.css('table.tablesort th[data-default-sort]')
+        expect(headers.length).to eq(1)
+        expect(headers.first.text.strip).to eq(title)
+      end
+    end
+  end
+
+  describe 'JSON table rendering' do
+    examples = [
+      [:ajax_checkouts, :checkouts, { dueDate: '2024-02-01', item: { itemId: '1', title: 'Book' } }, 'Book'],
+      [:ajax_fines, :fines, { accrualDate: '2024-02-01', chargeAmount: { amount: '5' }, reason: 'Fine' }, 'Fine'],
+      [:ajax_illiad_available, :requests, { iid: '1', tl: 'Available book' }, 'Available book'],
+      [:ajax_illiad_pending, :requests, { iid: '1', tl: 'Pending book', requestDate: '2024-02-01' }, 'Pending book']
+    ]
+
+    examples.each do |action, parameter, item, expected_text|
+      it "renders the HTML partial for #{action} in a JSON response" do
+        allow(controller).to receive(:render_to_string).and_call_original
+
+        post action, params: { parameter => [item] }, as: :json, xhr: true
+
+        expect(response).to have_http_status(:ok)
+        expect(response.media_type).to eq('application/json')
+        fragment = Nokogiri::HTML.fragment(JSON.parse(response.body).fetch('record'))
+        expect(fragment.css('table tbody tr').length).to eq(1)
+        expect(fragment.text).to include(expected_text)
+      end
     end
   end
 
@@ -399,6 +484,28 @@ RSpec.describe MyAccount::AccountController, type: :controller do
       post :get_bd_requests, params: { netid: 'otheruser' }
       expect(response.content_type).to start_with('application/json')
       expect(JSON.parse(response.body)).to be_an(Array)
+    end
+
+    it 'returns an error when BorrowDirect is unavailable' do
+      allow(controller).to receive(:user).and_return('testuser')
+      allow(CUL::FOLIO::Edge).to receive(:authenticate).and_return({ code: 200, token: 'token' })
+      allow(RestClient).to receive(:get).and_raise(RestClient::ServiceUnavailable)
+
+      post :get_bd_requests, as: :json, xhr: true
+
+      expect(response).to have_http_status(:bad_gateway)
+      expect(JSON.parse(response.body)['error']).to eq('Unable to retrieve BorrowDirect requests')
+    end
+
+    it 'returns an error without querying BorrowDirect when authentication fails' do
+      allow(controller).to receive(:user).and_return('testuser')
+      allow(CUL::FOLIO::Edge).to receive(:authenticate).and_return({ code: 401 })
+      expect(RestClient).not_to receive(:get)
+
+      post :get_bd_requests, as: :json, xhr: true
+
+      expect(response).to have_http_status(:bad_gateway)
+      expect(JSON.parse(response.body)['error']).to eq('Unable to retrieve BorrowDirect requests')
     end
   end
 end

@@ -14,10 +14,7 @@ gemspec
 # gem 'byebug', group: [:development, :test]
 
 gem 'rails', '~> 8.1'
-gem 'unf_ext'
 gem 'haml'
-gem 'jquery-rails'
-gem 'coffee-script'
 gem 'sassc'
 gem 'rails-controller-testing'
 gem 'repost'

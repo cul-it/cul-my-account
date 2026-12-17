@@ -285,7 +285,7 @@ module MyAccount
     def ajax_checkouts
       @checkouts = params['checkouts'] || []
       # @checkouts.sort_by! { |c| Date.parse(c['dueDate']) }
-      render json: { record: render_to_string('_checkouts', layout: false), locals: { checkouts: @checkouts } }
+      render json: { record: render_to_string('_checkouts', formats: [:html], layout: false), locals: { checkouts: @checkouts } }
     end
 
     # Retrieve a service point record from FOLIO
@@ -325,20 +325,23 @@ module MyAccount
 
     # Render the _checkouts partial in response to an AJAX call
     def ajax_fines
-      @fines = params['fines']&.values.to_a
-      render json: { record: render_to_string('_fines', layout: false), locals: { fines: @fines } }
+      fines = params['fines']
+      @fines = fines.is_a?(Array) ? fines : fines&.values.to_a
+      render json: { record: render_to_string('_fines', formats: [:html], layout: false), locals: { fines: @fines } }
     end
 
     # Render the _available_requests partial in response to an AJAX call
     def ajax_illiad_available
-      @available_requests = params['requests']&.values.to_a
-      render json: { record: render_to_string('_available_requests', layout: false), locals: { available_requests: @available_requests } }
+      requests = params['requests']
+      @available_requests = requests.is_a?(Array) ? requests : requests&.values.to_a
+      render json: { record: render_to_string('_available_requests', formats: [:html], layout: false), locals: { available_requests: @available_requests } }
     end
 
     # Render the _pending_requests partial in response to an AJAX call
     def ajax_illiad_pending
-      @pending_requests = params['requests']&.values.to_a
-      render json: { record: render_to_string('_pending_requests', layout: false), locals: { pending_requests: @pending_requests } }
+      requests = params['requests']
+      @pending_requests = requests.is_a?(Array) ? requests : requests&.values.to_a
+      render json: { record: render_to_string('_pending_requests', formats: [:html], layout: false), locals: { pending_requests: @pending_requests } }
     end
 
     def get_bd_requests
@@ -353,6 +356,8 @@ module MyAccount
         response = CUL::FOLIO::Edge.authenticate(ENV['RESHARE_STATUS_URL'], ENV['RESHARE_TENANT'], ENV['RESHARE_USER'], ENV['RESHARE_PW'], method: :old)
         if response[:code] >= 300
           Rails.logger.error "MyAccount error: Could not create a ReShare token for #{ENV['RESHARE_USER']}"
+          render json: { error: 'Unable to retrieve BorrowDirect requests' }, status: :bad_gateway
+          return
         else
           token = response[:token]
         end
@@ -373,8 +378,9 @@ module MyAccount
         # So we need to ensure that the patronIdentifier of each result matches our netid.
         items.select! { |i| i['patronIdentifier'] == netid }
       rescue RestClient::Exception => e
-        items = []
         Rails.logger.error "MyAccount error: Couldn\'t retrieve patron requests from ReShare (#{e})."
+        render json: { error: 'Unable to retrieve BorrowDirect requests' }, status: :bad_gateway
+        return
       end
 
       cleaned_items = []
