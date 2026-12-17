@@ -9,17 +9,10 @@
     %table#checkouts-table.table.table-striped.tablesort
       %thead
         %tr
-<<<<<<< HEAD
-          %th{:scope => 'col', :class => 'myacct-col-5', 'data-nonsort' => true }
-            = check_box_tag 'toggle-all-checkouts', 1, nil, {:id => '', :class => 'select-all', 'aria-label' => 'Select all'}
-          %th{:scope => 'col', :class => 'w-auto sortable text-nowrap', 'aria-sort' => 'none', 'data-default-sort' => true, :tabindex => '0'} Due date
-          %th{:scope => 'col', :class => 'w-auto sortable', 'aria-sort' => 'none', :tabindex => '0'} Title
-=======
           %th{:scope => 'col', :class => 'w-auto', 'data-nonsort' => true }
             = check_box_tag 'toggle-all-checkouts', 1, nil, {:id => '', :class => 'select-all', 'aria-label' => 'Select all', :onclick => 'toggleAllCheckboxes(event)'}
-          %th{:scope => 'col', :class => 'w-auto sortable text-nowrap', 'aria-sort' => 'none', :tabindex => '0'} Due date
+          %th{:scope => 'col', :class => 'w-auto sortable text-nowrap', 'aria-sort' => 'none', 'data-default-sort' => true, :tabindex => '0'} Due date
           %th{:scope => 'col', :class => 'sortable', :style => 'min-width: 200px', 'aria-sort' => 'none', :tabindex => '0'} Title
->>>>>>> d658686 (update bootstrap classes on columns)
           %th{:scope => 'col', :class => 'w-auto sortable', 'aria-sort' => 'none', :tabindex => '0'} Author
           %th{:scope => 'col', :class => 'w-auto sortable', 'aria-sort' => 'none', :tabindex => '0'} Status
       %tbody
