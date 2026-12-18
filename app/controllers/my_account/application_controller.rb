@@ -12,8 +12,7 @@ module MyAccount
     def flash_to_headers
       return unless request.xhr?
       msg = flash_message
-      #replace german umlaute encoded in utf-8 to html escaped ones
-      response.headers['X-Message'] = msg
+      response.headers['X-Message'] = view_context.sanitize(msg, tags: ['a'], attributes: ['href'])
       response.headers["X-Message-Type"] = flash_type.to_s
 
       flash.discard # don't want the flash to appear when you reload page

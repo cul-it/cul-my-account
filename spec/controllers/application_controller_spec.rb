@@ -25,6 +25,11 @@ RSpec.describe MyAccount::ApplicationController, type: :controller do
     def no_flash
       render plain: "no flash"
     end
+
+    def html_notice
+      flash[:notice] = '<a href="https://library.cornell.edu" onclick="alert(1)">Library</a><script>alert(1)</script>'.html_safe
+      render plain: "html notice"
+    end
   end
 
   before do
@@ -34,6 +39,7 @@ RSpec.describe MyAccount::ApplicationController, type: :controller do
       get :warning, to: "my_account/application#warning"
       get :keep, to: "my_account/application#keep"
       get :no_flash, to: "my_account/application#no_flash"
+      get :html_notice, to: "my_account/application#html_notice"
     end
   end
 
@@ -43,6 +49,14 @@ RSpec.describe MyAccount::ApplicationController, type: :controller do
       get :index
       expect(response.headers['X-Message']).to eq("Notice message")
       expect(response.headers['X-Message-Type']).to eq("notice")
+    end
+
+    it 'keeps safe links and strips unsafe markup from AJAX flash messages' do
+      request.headers['X-Requested-With'] = 'XMLHttpRequest'
+      get :html_notice
+
+      expect(response.headers['X-Message']).to include('<a href="https://library.cornell.edu">Library</a>')
+      expect(response.headers['X-Message']).not_to include('onclick', '<script>')
     end
 
     it 'sets X-Message and X-Message-Type headers for AJAX error' do

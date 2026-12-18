@@ -13,12 +13,8 @@ gemspec
 # To use a debugger
 # gem 'byebug', group: [:development, :test]
 
-gem 'rails', '~> 8.0'
-gem 'unf_ext'
+gem 'rails', '~> 8.1'
 gem 'haml'
-gem 'jquery-rails'
-gem 'coffee-script'
-gem 'sassc'
 gem 'rails-controller-testing'
 gem 'repost'
 
