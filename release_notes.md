@@ -4,10 +4,11 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## IN PROGRESS
+
+## [2.6.5] - 2026-12-18
 ### Added
 - Display links to articles delivered in the available requests tab. (DACCESS-30)
 - Default table sort indicators for each view
-- Convert scss to css, remove gem sassc, and use bootstrap classes where possible (DACCESS-1093)
 
 ### Changed
 - When an item is renewed, uncheck the item checkbox in the list; also, show the failed/succeeded message
@@ -16,6 +17,7 @@ in color to distinguish it from the other text.
 - Improved handling of button and checkbox state
 - Improved error handling and fallbacks for problems with data sources
 - Replaced CoffeeScript files with native JavaScript (DACCESS-996)
+- Convert scss to css and use bootstrap classes where possible (DACCESS-1093)
 
 ### Security
 - NetID is taken from session for backend AJAX calls
@@ -29,6 +31,7 @@ so they're compiled under Sprockets 4 (previously listed as `.js.coffee` source 
 ### Removed
 - Unused engine `app/assets/javascripts/application.js`, the invalid `/engines/my_account/...` asset path, and the
 `my_account/application.js` precompile entry, which didn't match any file. (DACCESS-1020)
+- The gem sassc (DACCESS-1093)
 
 ## [2.6.4] - 2026-10-20
 ### Fixed
