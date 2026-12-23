@@ -306,9 +306,11 @@ module MyAccount
     end
 
     # Render the Aeon appointments in response to an AJAX call
+    # only consider those that are not cancelled
     def ajax_appointments
       a = params['appointments']
       @appointments = a.is_a?(Array) ? a : a&.values.to_a
+      @appointments = @appointments.reject { |a| a['appointmentStatus'] == 'Cancelled' }
       render json: { record: render_to_string('_appointments', formats: [:html], layout: false), count: @appointments.size }
     end
 
