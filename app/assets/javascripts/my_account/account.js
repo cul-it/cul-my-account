@@ -19,6 +19,7 @@ const account = {
     account.registerEventHandlers();
     account.loadAccountData();
     account.loadUserRecord();
+    account.loadAppointments();
   },
 
   /**
@@ -55,6 +56,21 @@ const account = {
 
     // Update action button state when a tab is shown
     document.addEventListener('shown.bs.tab', () => account.setActionButtonState());
+  },
+
+  /**
+   * Load Aeon appointments
+   */
+  async loadAppointments() {
+    try {
+      const data = await account.postQuery('/myaccount/get_aeon_data');
+      const view = await account.postQuery('/myaccount/ajax_appointments', { appointments: data.appointments });
+      account.renderAccountTable('appointments', view.record);
+      document.querySelector('#appointmentsTab').textContent = `Appointments (${view.count})`;
+    } catch (error) {
+      document.getElementById('appointments').textContent = "Couldn't retrieve appointments. Please ask a librarian for assistance.";
+      account.logError(error.message);
+    }
   },
 
   /**

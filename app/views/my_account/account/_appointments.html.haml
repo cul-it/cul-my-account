@@ -1,0 +1,33 @@
+- if @appointments.length == 0
+  %p.py-4
+    You have no appointments.
+- else
+  %div.table-responsive
+    %table#appointments-table.table.table-striped.tablesort
+      %thead
+        %tr
+          %th{:scope => 'col', :class => 'w-auto sortable', 'aria-sort' => 'none', 'data-default-sort' => true, :tabindex => '0'} Date/Time
+          %th{:scope => 'col', :class => 'sortable', :style => 'min-width: 150px', 'aria-sort' => 'none', :tabindex => '0'} Name
+          %th{:scope => 'col', :class => 'w-auto sortable', :style => 'min-width: 125px', 'aria-sort' => 'none', :tabindex => '0'} Reading Room
+          %th{:scope => 'col', :class => 'w-auto sortable', 'aria-sort' => 'none', :tabindex => '0'} Status
+      %tbody
+        - zone = 'Eastern Time (US & Canada)'
+        - @appointments.sort_by { |a| a['startTime'] }.each do |appt|
+          - start = Time.iso8601(appt['startTime']).in_time_zone(zone)
+          - stop = Time.iso8601(appt['stopTime']).in_time_zone(zone)
+          %tr
+            %td{ 'data-timestamp' => start.utc.iso8601 }
+              = "#{start.in_time_zone(zone).strftime('%B %-d, %Y %-l:%M %p')} – #{stop.strftime('%-l:%M %p')}"
+            %td{
+              data: (Rails.env.development? ? { blur_target: true } : {}),
+              class: (Rails.env.development? && ENV['DEBUG_PRIVACY'] == 'true' ? 'blurred' : nil)
+            }
+              %a{ href: "https://rmc-aeon.library.cornell.edu/aeon/aeon.dll?Action=10&Form=95&Value=#{appt['id'].to_i}" }
+                = appt['name'].presence || 'Appointment'
+            %td
+              = appt.dig('readingRoom','name')
+            %td
+              = appt['appointmentStatus']
+  To make a new appointment, go to 
+  %a{:href => "https://rmc-aeon.library.cornell.edu/aeon/aeon.dll?Action=10&Form=94s"} 
+    Special Collections Request System

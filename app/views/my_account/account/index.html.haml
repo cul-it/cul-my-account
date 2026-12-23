@@ -8,6 +8,7 @@
 - @available_requests = []
 - @pending_requests = []
 - @fines = []
+- @appointments = []
 
 - if @netid.nil?
   %div{:class => "alert alert-warning py4", :role => "alert"} 
@@ -36,6 +37,8 @@
     %li.nav-item{:role => "presentation"}
       = link_to "Pending requests", "#pending-requests", :class => "nav-link", :data => { :bs_toggle => "tab" }, :role => "tab", :aria => { :controls => "pending-requests" }, :id => "pendingTab"
     %li.nav-item{:role => "presentation"}
+      = link_to "Appointments", "#appointments", :class => "nav-link", :data => { :bs_toggle => "tab" }, :role => "tab", :aria => { :controls => "appointments" }, :id => "appointmentsTab"
+    %li.nav-item{:role => "presentation"}
       = link_to "Fines and fees", "#fines", :class => "nav-link", :data => { :bs_toggle => "tab" }, :role => "tab", :aria => { :controls => "fines" }, :id => "finesTab"
 
   %div{:class => 'tab-content', :id => 'accountData'}
@@ -45,5 +48,7 @@
       //= render :partial => 'available_requests'
     %div#pending-requests.tab-pane.fade{:role => "tabpanel"}
       //= render :partial => 'pending_requests'
+    %div#appointments.tab-pane.fade{:role => "tabpanel"}
+      //= render :partial => 'appointments'
     %div#fines.tab-pane.fade{:role => "tabpanel"}
       //= render :partial => 'fines'
