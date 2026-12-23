@@ -9,6 +9,7 @@ module MyAccount
   class AccountController < ApplicationController
     #include Reshare
     include Ill
+    include Aeon
     include Blacklight::Configurable
 
     before_action :heading
@@ -172,6 +173,29 @@ module MyAccount
       render json: result
     end
 
+    # Retrieves a list of a user's Aeon appointments and requests
+    # DACCESS-370
+    def get_aeon_data
+      username = aeon_username
+      Rails.logger.debug "DEBUG: Aeon appointments lookup for #{username}"
+      begin
+        # use the Aeon API to get appointments
+        render json: { appointments: aeon_appointments(username) }
+      rescue RestClient::NotFound
+        render json: { appointments: [] }
+      rescue => e
+        Rails.logger.error "MyAccount error: Aeon lookup failed for #{username}: #{e.class}"
+        render json: { error: 'Failed to retrieve Aeon appointments' }, status: :bad_gateway
+      end
+    end
+
+    def aeon_username
+      netid = user.to_s
+      netid.include?('@') ? netid : "#{netid}@cornell.edu"
+    end
+    private :aeon_username
+
+
     # Retrieves a list of a user's requests and charged items using the ilsapi CGI script.
     # DISCOVERYACCESS-5558 add msg for the error handling
     #
@@ -279,6 +303,13 @@ module MyAccount
       account = CUL::FOLIO::Edge.patron_account(url, tenant, folio_token, { username: netid })
       # Rails.logger.debug("mjc12test: Got FOLIO account #{account.inspect}")
       render json: account
+    end
+
+    # Render the Aeon appointments in response to an AJAX call
+    def ajax_appointments
+      a = params['appointments']
+      @appointments = a.is_a?(Array) ? a : a&.values.to_a
+      render json: { record: render_to_string('_appointments', formats: [:html], layout: false), count: @appointments.size }
     end
 
     # Render the _checkouts partial in response to an AJAX call
